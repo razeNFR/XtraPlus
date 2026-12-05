@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.player
 
 import coil3.imageLoader
+import coil3.load
 import coil3.asDrawable
 import coil3.request.target
 import coil3.request.transformations
@@ -77,7 +78,9 @@ import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.cast.CastManager
 import com.github.andreyasadchy.xtra.databinding.FragmentPlayerBinding
+import com.google.android.gms.cast.framework.CastButtonFactory
 import com.github.andreyasadchy.xtra.model.VideoQuality
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.ui.Video
@@ -105,6 +108,7 @@ import com.google.android.material.timepicker.TimeFormat
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
@@ -2552,12 +2556,19 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     fun changePlayerMode() {
         with(binding) {
-            if (canEnterPictureInPicture()) {
+            // casting: the controls hide as usual (the cover shows where it plays), no picture in picture
+            if (canEnterPictureInPicture() || isCasting) {
                 if (!controllerHideOnTouch && !controllerIsAnimating && controllerAutoHide && !binding.playerControls.progressBar.isPressed) {
                     playerControls.root.postDelayed(controllerHideAction, controllerHideDelay)
                 }
                 controllerHideOnTouch = true
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                if (isCasting) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+                    ) {
+                        requireActivity().setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
                     requireContext().prefs().getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
                 ) {
@@ -2958,7 +2969,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     protected fun syncStreamSpeedButtonVisibility() {
         val binding = _binding ?: return
         val ctx = context ?: return
-        if (playbackService?.type != BasePlaybackService.STREAM) {
+        if (playbackService?.type != BasePlaybackService.STREAM || isCasting) {
+            // casting: no speed for a live stream (the stopped local player looks rewound)
             return
         }
         val speedBtn = binding.playerControls.speed
@@ -6404,6 +6416,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     private fun onTvControllerVisibility(visible: Boolean) {
+        // casting: the label of the cover is shown while the controls are not (no room for both on a small player)
+        _binding?.castOverlayText?.isVisible = !visible
         if (!isTv || _binding == null) {
             return
         }
@@ -7488,6 +7502,363 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             }
             ensurePlayerLiveEventsLoaded()
             syncTvPollsPredictionsButton()
+        }
+        setupCastButton()
+    }
+
+    private var castStateJob: Job? = null
+    /** The button the Cast SDK was attached to; a new view brings a new button. */
+    private var castButtonSetUp: androidx.mediarouter.app.MediaRouteButton? = null
+    /** "Devices on local network" was just granted: open the device chooser as soon as a device is found. */
+    private var castDialogPending = false
+
+    private val castPermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            castDialogPending = true
+            setupCastButton()
+        } else {
+            context?.let { com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(it, R.string.player_cast_permission, Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    /**
+     * Google Cast button (mobile UI only, see CastManager): streams and clips, shown while a Cast device is on the network.
+     * VODs cannot play on the Default Media Receiver (the VOD CDN allows only twitch.tv origins, segments included),
+     * downloaded videos are local files.
+     * Android 17+ finds devices only with "devices on local network": until it is granted a plain button asks for it.
+     */
+    /** The "player_cast" switch may have changed in the settings. */
+    fun refreshCastButton() {
+        if (_binding != null) setupCastButton()
+    }
+
+    private fun setupCastButton() {
+        val button = binding.playerControls.cast ?: return
+        val permissionButton = binding.playerControls.castPermission ?: return
+        val activity = activity ?: return
+        val type = playbackService?.type
+        castStateJob?.cancel()
+        if (!CastManager.isEnabled(activity) || com.github.andreyasadchy.xtra.cast.CastMediaSpec.Kind.forPlaybackType(type) == null) {
+            button.visibility = View.GONE
+            permissionButton.visibility = View.GONE
+            if (isCasting) {
+                // Cast switched off during a session: it ends, the video comes back here
+                CastManager.endSession(stopCasting = true)
+                stopCastMode(resumePositionMs = castLastPositionMs ?: 0L)
+            }
+            return
+        }
+        if (CastManager.needsLocalNetworkPermission(activity)) {
+            button.visibility = View.GONE
+            permissionButton.visibility = View.VISIBLE
+            permissionButton.setOnClickListener {
+                showController(force = true)
+                requestCastPermission()
+            }
+            return
+        }
+        permissionButton.visibility = View.GONE
+        CastManager.init(activity)
+        castStateJob = viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    collectCastState(activity, button)
+                } finally {
+                    CastManager.stopDiscovery()
+                }
+            }
+        }
+    }
+
+    private fun requestCastPermission() {
+        val activity = activity ?: return
+        val prefs = activity.prefs()
+        val permission = android.Manifest.permission.ACCESS_LOCAL_NETWORK
+        if (prefs.getBoolean(C.PLAYER_CAST_PERMISSION_ASKED, false) &&
+            !shouldShowRequestPermissionRationale(permission)
+        ) {
+            // denied for good: the system shows no dialog anymore, only the app settings can grant it
+            com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(activity, R.string.player_cast_permission, Toast.LENGTH_LONG).show()
+            try {
+                startActivity(
+                    Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(android.net.Uri.fromParts("package", activity.packageName, null))
+                )
+            } catch (e: Exception) {
+            }
+            return
+        }
+        prefs.edit { putBoolean(C.PLAYER_CAST_PERMISSION_ASKED, true) }
+        castPermissionLauncher.launch(permission)
+    }
+
+    private suspend fun collectCastState(activity: android.app.Activity, button: androidx.mediarouter.app.MediaRouteButton): Nothing = kotlinx.coroutines.coroutineScope {
+        launch {
+            CastManager.remotePlayback.collect { onRemotePlayback(it) }
+        }
+        var previous: CastManager.ConnectionState? = null
+        CastManager.connectionState.collect { state ->
+            syncCastMode(state, previous)
+            previous = state
+            // the factory needs the CastContext, which exists once the state is known
+            if (state != CastManager.ConnectionState.Unavailable) {
+                CastManager.startDiscovery(activity)
+            }
+            if (castButtonSetUp !== button && state != CastManager.ConnectionState.Unavailable) {
+                try {
+                    CastButtonFactory.setUpMediaRouteButton(activity.applicationContext, button)
+                    castButtonSetUp = button
+                } catch (e: Exception) {
+                }
+            }
+            val visible = castButtonSetUp === button && (state is CastManager.ConnectionState.NotConnected ||
+                    state is CastManager.ConnectionState.Connecting ||
+                    state is CastManager.ConnectionState.Connected)
+            button.visibility = if (visible) View.VISIBLE else View.GONE
+            if (visible && castDialogPending) {
+                castDialogPending = false
+                button.showDialog()
+            }
+        }
+    }
+
+    /** Loads the content of the player on the Cast device (address, LOAD request). */
+    private var castLoadJob: Job? = null
+    /** The content the Cast device refused: not sent again in this session. */
+    private var castFailedContent: Pair<com.github.andreyasadchy.xtra.cast.CastMediaSpec.Kind, String>? = null
+    /** Last position of the content of the player on the Cast device: where the local player goes on after it. */
+    private var castLastPositionMs: Long? = null
+    /** The content was sent again once after an error of the receiver. */
+    private var castRetried = false
+    /** The receiver played (or loaded) the content since it was sent: an error then is its own, not a stale state. */
+    private var castSawActive = false
+    /** Player buttons hidden while casting, with their visibility before. */
+    private val castHiddenViews = HashMap<View, Int>()
+
+    val isCasting: Boolean
+        get() = playbackService?.castActive == true
+
+    /** What the player shows, as the Cast receiver knows it (kind and id). */
+    fun castContent() = com.github.andreyasadchy.xtra.cast.CastMediaResolver.contentOf(playbackService)
+
+    /**
+     * The player follows the Cast session: a device just connected, or the session plays (or played, in this app) what
+     * the player shows, puts the player in remote mode; a session that ends brings the local video back.
+     * A session started for something else (another app, before a restart) is left alone.
+     */
+    private fun syncCastMode(state: CastManager.ConnectionState, previous: CastManager.ConnectionState?) {
+        val service = playbackService ?: return
+        if (!service.started || _binding == null) return
+        val content = com.github.andreyasadchy.xtra.cast.CastMediaResolver.contentOf(service) ?: return
+        if (state is CastManager.ConnectionState.Connected) {
+            if (service.castActive) {
+                // a new view (rotation, settings) over a service that still casts
+                if (!binding.castOverlay.isVisible) applyCastMode(true) else updateCastOverlay()
+                return
+            }
+            if (castFailedContent == content) return
+            val remote = CastManager.remotePlayback.value
+            val remotePlaysThis = remote != null && remote.contentKind == content.first && remote.contentId == content.second &&
+                    !remote.hasError
+            val justConnected = previous is CastManager.ConnectionState.Connecting || previous is CastManager.ConnectionState.NotConnected
+            if (remotePlaysThis || justConnected || CastManager.appOwnsSession) {
+                startCastMode(reuseRemote = remotePlaysThis)
+            }
+        } else if (state !is CastManager.ConnectionState.Connecting) {
+            // (Connecting while casting: the connection is coming back, the remote mode stays)
+            castFailedContent = null
+            if (service.castActive || castLoadJob?.isActive == true) {
+                // a stream starts again at the live edge, a clip where the Cast device was
+                stopCastMode(resumePositionMs = castLastPositionMs ?: getCurrentPosition() ?: 0L)
+            }
+        }
+    }
+
+    private fun startCastMode(reuseRemote: Boolean) {
+        val service = playbackService ?: return
+        if (castLoadJob?.isActive == true) return
+        val content = com.github.andreyasadchy.xtra.cast.CastMediaResolver.contentOf(service) ?: return
+        val localPositionMs = getCurrentPosition() ?: 0L
+        castLastPositionMs = null
+        castRetried = false
+        service.enterCastMode()
+        applyCastMode(true)
+        if (reuseRemote) {
+            CastManager.appOwnsSession = true
+            castSawActive = true
+            return
+        }
+        loadOnCast(service, content, localPositionMs, waitForReceiver = true)
+    }
+
+    /**
+     * Sends the content of the player to the Cast device. [waitForReceiver]: the state of the receiver comes a moment after
+     * the connection, it may already play this content (another phone, the session of before): it is then kept as it is.
+     */
+    private fun loadOnCast(
+        service: BasePlaybackService,
+        content: Pair<com.github.andreyasadchy.xtra.cast.CastMediaSpec.Kind, String>,
+        positionMs: Long,
+        waitForReceiver: Boolean,
+    ) {
+        val ctx = context ?: return
+        val xtraModule = (ctx.applicationContext as com.github.andreyasadchy.xtra.XtraApp).xtraModule
+        castSawActive = false
+        castLoadJob?.cancel()
+        castLoadJob = viewLifecycleOwner.lifecycleScope.launch {
+            if (waitForReceiver) {
+                val remote = kotlinx.coroutines.withTimeoutOrNull(1500L) {
+                    CastManager.remotePlayback.first { it != null }
+                }
+                if (remote != null && remote.contentKind == content.first && remote.contentId == content.second &&
+                    !remote.hasError && !remote.hasFinished
+                ) {
+                    CastManager.appOwnsSession = true
+                    castSawActive = true
+                    castLoadJob = null
+                    onRemotePlayback(remote)
+                    return@launch
+                }
+            }
+            val spec = com.github.andreyasadchy.xtra.cast.CastMediaResolver.resolve(ctx.applicationContext, xtraModule, service, positionMs)
+            val loaded = spec != null && CastManager.load(spec)
+            if (playbackService !== service) return@launch
+            castLoadJob = null
+            when {
+                loaded -> CastManager.appOwnsSession = true
+                // no address for a stream: it is most likely over, the local player shows it offline
+                spec == null && service.type == BasePlaybackService.STREAM -> leaveCast(showError = false)
+                else -> leaveCast(showError = true)
+            }
+        }
+        _binding?.bufferingIndicator?.visibility = View.VISIBLE
+    }
+
+    /** The Cast device cannot play it (anymore): the session ends, the video comes back here. */
+    private fun leaveCast(showError: Boolean) {
+        val content = com.github.andreyasadchy.xtra.cast.CastMediaResolver.contentOf(playbackService)
+        if (showError) {
+            context?.let { com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(it, R.string.player_cast_failed, Toast.LENGTH_LONG).show() }
+        }
+        castFailedContent = content
+        stopCastMode(resumePositionMs = castLastPositionMs ?: 0L)
+        CastManager.endSession(stopCasting = true)
+    }
+
+    private fun stopCastMode(resumePositionMs: Long?) {
+        castLoadJob?.cancel()
+        castLoadJob = null
+        castLastPositionMs = null
+        playbackService?.exitCastMode(resumePositionMs)
+        applyCastMode(false)
+        onLocalVideoBack()
+    }
+
+    /** Cast mode ended: the surface the service kept hidden while casting shows the local video again. */
+    protected open fun onLocalVideoBack() {}
+
+    private fun onRemotePlayback(remote: CastManager.RemotePlayback?) {
+        val service = playbackService ?: return
+        if (_binding == null) return
+        val content = com.github.andreyasadchy.xtra.cast.CastMediaResolver.contentOf(service)
+        val isThis = remote != null && content != null && remote.contentKind == content.first && remote.contentId == content.second
+        if (!service.castActive) {
+            // the state of the receiver came after the connection (session resumed): it may play what the player shows
+            if (isThis && CastManager.isConnected) {
+                syncCastMode(CastManager.connectionState.value, CastManager.connectionState.value)
+            }
+            return
+        }
+        if (isThis && castLoadJob?.isActive != true) {
+            remote!!
+            if (remote.isPlaying || remote.isBuffering) {
+                castSawActive = true
+            }
+            when {
+                remote.hasFinished && service.type == BasePlaybackService.STREAM -> {
+                    // the stream is over: as on the phone, the player shows it offline
+                    leaveCast(showError = false)
+                    return
+                }
+                remote.hasError && castSawActive -> {
+                    castSawActive = false
+                    if (!castRetried) {
+                        // the address may have expired (long cut): once with a fresh one
+                        castRetried = true
+                        loadOnCast(service, content!!, castLastPositionMs ?: 0L, waitForReceiver = false)
+                    } else {
+                        leaveCast(showError = true)
+                        return
+                    }
+                }
+                !remote.hasError && !remote.hasFinished -> castLastPositionMs = remote.positionMs
+            }
+        }
+        if (castLoadJob?.isActive != true) {
+            binding.bufferingIndicator.isVisible = remote?.isBuffering == true
+        }
+        // the controls hide by themselves while it plays, as for the local video
+        val playing = remote?.isPlaying == true
+        if (playing != controllerAutoHide) {
+            controllerAutoHide = playing
+            if (playing && binding.playerControls.root.isVisible && !binding.playerControls.progressBar.isPressed) {
+                binding.playerControls.root.removeCallbacks(controllerHideAction)
+                binding.playerControls.root.postDelayed(controllerHideAction, controllerHideDelay)
+            }
+        }
+        syncPlayPauseButtonVisibility()
+        updateProgress()
+    }
+
+    /** Remote mode on or off: the cover over the stopped video, the buttons that do nothing on a Cast device. */
+    private fun applyCastMode(casting: Boolean) {
+        val b = _binding ?: return
+        if (casting) {
+            b.castOverlay.visibility = View.VISIBLE
+            b.castOverlayText.isVisible = !b.playerControls.root.isVisible
+            updateCastOverlay()
+            val url = playbackService?.let { service ->
+                if (service.type == BasePlaybackService.STREAM) TwitchApiHelper.getStreamThumbnail(service.thumbnail) else service.thumbnail
+            }
+            b.castOverlayImage.load(url)
+            hideCastControls()
+        } else {
+            b.castOverlay.visibility = View.GONE
+            b.castOverlayImage.setImageDrawable(null)
+            b.bufferingIndicator.visibility = View.GONE
+            castHiddenViews.forEach { (view, visibility) ->
+                if (view.visibility == View.GONE) view.visibility = visibility
+            }
+            castHiddenViews.clear()
+        }
+        // like "chat only": no picture in picture, the controls stay on screen
+        changePlayerMode()
+        syncPlayPauseButtonVisibility()
+        updateProgress()
+    }
+
+    private fun updateCastOverlay() {
+        val b = _binding ?: return
+        val name = (CastManager.connectionState.value as? CastManager.ConnectionState.Connected)?.deviceName
+        b.castOverlayText.text = if (name.isNullOrBlank()) getString(R.string.player_cast_casting) else getString(R.string.player_cast_casting_to, name)
+    }
+
+    /** Called again while casting (progress updates): other code may show a button again. */
+    protected fun hideCastControls() {
+        val b = _binding ?: return
+        val live = playbackService?.type == BasePlaybackService.STREAM
+        with(b.playerControls) {
+            listOfNotNull(
+                quality, aspectRatio, statsForNerds, audioOnly, subtitles, audioCompressor, restart, seekLive, tvGoLive,
+                tvProxy, volume, speed.takeIf { live }, rewind.takeIf { live }, fastForward.takeIf { live },
+            ).forEach { view ->
+                if (view.visibility != View.GONE) {
+                    castHiddenViews.putIfAbsent(view, view.visibility)
+                    view.visibility = View.GONE
+                }
+            }
         }
     }
 
@@ -9340,7 +9711,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     fun canEnterPictureInPicture(): Boolean {
         val quality = playbackService?.quality
-        return quality?.name != VideoQuality.AUDIO_ONLY_QUALITY &&  quality?.name != VideoQuality.CHAT_ONLY_QUALITY
+        return quality?.name != VideoQuality.AUDIO_ONLY_QUALITY &&  quality?.name != VideoQuality.CHAT_ONLY_QUALITY &&
+                playbackService?.castActive != true
     }
 
     protected fun setPipActions(playing: Boolean) {

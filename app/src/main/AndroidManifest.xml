@@ -44,6 +44,19 @@
         android:supportsRtl="true"
         android:theme="@style/DarkTheme"
         tools:ignore="UnusedAttribute">
+        <!-- Google Cast: read only when cast/CastManager creates the CastContext (mobile UI, Play services, switch on) -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.github.andreyasadchy.xtra.cast.CastOptionsProvider" />
+
+        <!-- Cast notification and mini controller: open the player on what is cast -->
+        <activity
+            android:name=".cast.CastOpenActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity
             android:name=".ui.main.MainActivity"
             android:launchMode="singleTask"
