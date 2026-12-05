@@ -1509,6 +1509,34 @@ class SettingsActivity : AppCompatActivity() {
                     }
                 }
             }
+            findPreference<ListPreference>(C.ACTIVE_PLATFORM)?.setOnPreferenceChangeListener { _, newValue ->
+                val wire = newValue as? String ?: "twitch"
+                com.github.andreyasadchy.xtra.platform.PlatformState.setPlatform(
+                    requireContext(),
+                    com.github.andreyasadchy.xtra.platform.PlatformFilter.fromWire(wire),
+                )
+                (requireActivity() as? SettingsActivity)?.setResult()
+                true
+            }
+            findPreference<SwitchPreferenceCompat>(C.KICK_AUTO_GREEN_THEME)?.setOnPreferenceChangeListener { _, newValue ->
+                val enabled = newValue as? Boolean ?: true
+                com.github.andreyasadchy.xtra.platform.PlatformState.setKickAutoGreenTheme(requireContext(), enabled)
+                (requireActivity() as? SettingsActivity)?.setResult()
+                true
+            }
+            findPreference<Preference>("kick_account")?.apply {
+                val auth = (requireContext().applicationContext as com.github.andreyasadchy.xtra.XtraApp).xtraModule.kickAuthManager
+                val user = auth.getUsername(requireContext())
+                summary = if (!user.isNullOrBlank()) {
+                    getString(R.string.kick_account_summary_signed_in, user)
+                } else {
+                    getString(R.string.kick_account_summary_signed_out)
+                }
+                setOnPreferenceClickListener {
+                    startActivity(Intent(requireContext(), com.github.andreyasadchy.xtra.ui.login.KickLoginActivity::class.java))
+                    true
+                }
+            }
             val changeListener = Preference.OnPreferenceChangeListener { _, _ ->
                 (requireActivity() as? SettingsActivity)?.setResult()
                 true

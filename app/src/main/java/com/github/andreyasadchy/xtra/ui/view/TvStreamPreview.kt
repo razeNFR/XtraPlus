@@ -50,9 +50,25 @@ class TvStreamPreview(
     private var loadJob: Job? = null
     private var pendingCard: View? = null
     private var pendingLogin: String? = null
+    private var pendingStream: com.github.andreyasadchy.xtra.model.ui.Stream? = null
     private val startAction = Runnable { start() }
     /** Stream whose preview plays: its last picture is kept when it stops. */
     private var playingLogin: String? = null
+
+    fun schedule(card: View, stream: com.github.andreyasadchy.xtra.model.ui.Stream) {
+        val login = stream.channelLogin
+        if (card == this.card || card == pendingCard) {
+            return
+        }
+        stop()
+        if (login.isNullOrBlank() || !recyclerView.context.prefs().getBoolean(C.UI_TV_PREVIEW, true) || (!inPlayer && TvPreviewSource.suspended)) {
+            return
+        }
+        pendingCard = card
+        pendingLogin = login
+        pendingStream = stream
+        recyclerView.postDelayed(startAction, TvPreviewSource.startDelayMs(recyclerView.context))
+    }
 
     fun schedule(card: View, channelLogin: String?) {
         if (card == this.card || card == pendingCard) {
@@ -64,14 +80,18 @@ class TvStreamPreview(
         }
         pendingCard = card
         pendingLogin = channelLogin
+        pendingStream = null
         recyclerView.postDelayed(startAction, TvPreviewSource.startDelayMs(recyclerView.context))
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun start() {
         val card = pendingCard as? MaterialCardView ?: return
         val login = pendingLogin ?: return
+        val stream = pendingStream
         pendingCard = null
         pendingLogin = null
+        pendingStream = null
         // the focus already left the card
         if (!card.hasFocus()) return
         val thumbnail = card.findViewById<View>(R.id.thumbnail)?.takeIf { it.isShown && it.width > 0 } ?: return
@@ -80,7 +100,11 @@ class TvStreamPreview(
         playingLogin = login
         loadJob = owner.lifecycleScope.launch {
             val context = recyclerView.context
-            val url = TvPreviewSource.getPlaylistUrl(context, login)
+            val url = if (stream != null) {
+                TvPreviewSource.getPlaylistUrl(context, stream)
+            } else {
+                TvPreviewSource.getPlaylistUrl(context, login)
+            }
             if (url == null || this@TvStreamPreview.card != card || !card.hasFocus() || (!inPlayer && TvPreviewSource.suspended)) {
                 return@launch
             }
@@ -110,13 +134,15 @@ class TvStreamPreview(
             adGuardCancel = null
             adGuardListener?.let { player.removeListener(it) }
             adGuardListener = null
+            val isKick = stream?.platform == com.github.andreyasadchy.xtra.platform.Platform.KICK
             val wantSound = TvPreviewSource.hasSound(context)
             player.volume = if (wantSound) 1f else 0f
-            if (player.trackSelectionParameters.disabledTrackTypes.contains(androidx.media3.common.C.TRACK_TYPE_AUDIO) == wantSound) {
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, !wantSound)
-                    .build()
-            }
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .apply {
+                    if (isKick) setMaxVideoSize(1280, 720) else setMaxVideoSize(640, 360)
+                    setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, !wantSound)
+                }
+                .build()
             player.clearVideoSurface()
             player.setVideoTextureView(textureView)
             val listener = object : Player.Listener {
@@ -144,19 +170,23 @@ class TvStreamPreview(
             }
             firstFrameListener = listener
             player.addListener(listener)
-            TvPreviewSource.createPreviewAdGuard(
-                context = context,
-                scope = owner.lifecycleScope,
-                player = player,
-                channelLogin = login,
-                wantSound = { TvPreviewSource.hasSound(context) },
-                isStillActive = { this@TvStreamPreview.card == card && card.hasFocus() && (inPlayer || !TvPreviewSource.suspended) },
-            )?.let { (guard, cancel) ->
-                adGuardListener = guard
-                adGuardCancel = cancel
-                player.addListener(guard)
+            if (isKick) {
+                player.setMediaSource(TvPreviewSource.createKickMediaSource(context, url))
+            } else {
+                TvPreviewSource.createPreviewAdGuard(
+                    context = context,
+                    scope = owner.lifecycleScope,
+                    player = player,
+                    channelLogin = login,
+                    wantSound = { TvPreviewSource.hasSound(context) },
+                    isStillActive = { this@TvStreamPreview.card == card && card.hasFocus() && (inPlayer || !TvPreviewSource.suspended) },
+                )?.let { (guard, cancel) ->
+                    adGuardListener = guard
+                    adGuardCancel = cancel
+                    player.addListener(guard)
+                }
+                player.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
             }
-            player.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build())
             player.prepare()
             player.playWhenReady = true
         }

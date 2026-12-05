@@ -104,6 +104,7 @@ class FollowedChannelsAdapter(
                                 channelLogin = item.login,
                                 channelName = item.name,
                                 channelImage = item.profileImage,
+                                platform = item.platform.wire,
                             )
                         )
                     }
@@ -117,6 +118,7 @@ class FollowedChannelsAdapter(
                                     channelName = item.name,
                                     channelImageURL = item.profileImageURL,
                                     gameName = item.liveGame,
+                                    platform = item.platform,
                                 )
                             )
                             true
@@ -217,6 +219,18 @@ class FollowedChannelsAdapter(
                         localText.visibility = View.VISIBLE
                     } else {
                         localText.visibility = View.GONE
+                    }
+                    val showPlatformBadge = com.github.andreyasadchy.xtra.platform.PlatformState.isKickUiVisible &&
+                        (com.github.andreyasadchy.xtra.platform.PlatformState.shouldShowPlatformBadges ||
+                            item.platform == com.github.andreyasadchy.xtra.platform.Platform.KICK)
+                    if (showPlatformBadge) {
+                        platformBadge.setImageResource(
+                            if (item.platform == com.github.andreyasadchy.xtra.platform.Platform.KICK) R.drawable.ic_platform_kick
+                            else R.drawable.ic_platform_twitch
+                        )
+                        platformBadge.visibility = View.VISIBLE
+                    } else {
+                        platformBadge.visibility = View.GONE
                     }
                     val isTv = com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(context)
                     if (isTv) {

@@ -128,6 +128,35 @@ object TvPreviewSource {
             }
     }
 
+    /**
+     * Dedicated HLS MediaSource for Kick live card previews.
+     * Unconditionally sends Kick's browser headers on both kick.com and Amazon IVS
+     * (`*.playback.live-video.net`) playlist/segment requests without affecting Twitch previews.
+     */
+    @OptIn(UnstableApi::class)
+    fun createKickMediaSource(context: Context, url: String): HlsMediaSource {
+        val app = context.applicationContext as XtraApp
+        val kickClient = app.xtraModule.okHttpClient.value.newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", com.github.andreyasadchy.xtra.kick.KickHttpClient.USER_AGENT)
+                    .header("Referer", "https://kick.com/")
+                    .header("Origin", "https://kick.com")
+                    .build()
+                chain.proceed(req)
+            }
+            .build()
+        val dataSourceFactory = OkHttpDataSource.Factory(kickClient, null, null, null, null) { false }
+        return HlsMediaSource.Factory(dataSourceFactory)
+            .setAllowChunklessPreparation(true)
+            .createMediaSource(
+                androidx.media3.common.MediaItem.Builder()
+                    .setUri(url)
+                    .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    .build()
+            )
+    }
+
     fun hasSound(context: Context) = context.prefs().getBoolean(C.UI_TV_PREVIEW_SOUND, false)
 
     private suspend fun resolveSwapTypes(context: Context, includeSiteTail: Boolean): List<Pair<String, String>> {
@@ -205,6 +234,20 @@ object TvPreviewSource {
         } catch (_: Exception) {
             ProbeResult.UNREACHABLE
         }
+    }
+
+    /**
+     * Platform-aware preview URL lookup. Kick streams resolve their direct HLS `playback_url` without
+     * running Twitch's ad-probe loop; Twitch streams continue through the strict ad-free path unchanged.
+     */
+    suspend fun getPlaylistUrl(context: Context, stream: com.github.andreyasadchy.xtra.model.ui.Stream): String? {
+        val login = stream.channelLogin?.takeIf { it.isNotBlank() } ?: return null
+        if (stream.platform == com.github.andreyasadchy.xtra.platform.Platform.KICK) {
+            stream.kickPlaybackUrl?.takeIf { it.isNotBlank() }?.let { return it }
+            val app = context.applicationContext as XtraApp
+            return runCatching { app.xtraModule.kickRepository.getChannel(login)?.playbackUrl }.getOrNull()
+        }
+        return getPlaylistUrl(context, login)
     }
 
     suspend fun getPlaylistUrl(context: Context, channelLogin: String): String? {

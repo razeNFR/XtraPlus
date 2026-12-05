@@ -293,19 +293,33 @@ class TvHomeViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            var seenPlatform = com.github.andreyasadchy.xtra.platform.PlatformState.current
+            com.github.andreyasadchy.xtra.platform.PlatformState.activePlatform.collect { next ->
+                if (next != seenPlatform) {
+                    seenPlatform = next
+                    loadedAt = 0L
+                    load(force = true)
+                }
+            }
+        }
     }
+
+    private var loadedPlatform: com.github.andreyasadchy.xtra.platform.PlatformFilter? = null
 
     /** Loads the rows, again when they are older than [maxAgeMs]. */
     fun load(force: Boolean = false, maxAgeMs: Long = 60_000L) {
         loadAccountImage()
         val prefs = applicationContext.prefs()
+        val activePlatform = com.github.andreyasadchy.xtra.platform.PlatformState.current
         val activeEntries = TvHomeRows.load(applicationContext).filter { it.enabled }
         val activeIds = activeEntries.map { it.id }
         if (!force && loadedAt != 0L && System.currentTimeMillis() - loadedAt < maxAgeMs &&
-            activeIds == loadedActiveIds
+            activeIds == loadedActiveIds && loadedPlatform == activePlatform
         ) {
             return
         }
+        loadedPlatform = activePlatform
         loadedActiveIds = activeIds
         loadedAt = System.currentTimeMillis()
         followedSource = null
@@ -340,7 +354,7 @@ class TvHomeViewModel(
                 } catch (_: Exception) {
                     null
                 }
-                val list = page?.data.orEmpty().distinctBy { it.channelId ?: it.channelLogin }
+                val list = page?.data.orEmpty().distinctBy { it.uniqueKey }
                 followedSource = source
                 followedNextKey = page?.nextKey
                 followed.value = list
@@ -352,7 +366,7 @@ class TvHomeViewModel(
             null
         }
 
-        if (TvHomeRows.ROW_MULTISTREAMS in activeSet) {
+        if (TvHomeRows.ROW_MULTISTREAMS in activeSet && activePlatform.includesTwitch) {
             jobs += viewModelScope.launch {
                 refreshMultiStreams()
             }
@@ -372,18 +386,36 @@ class TvHomeViewModel(
             popular.value = emptyList()
         }
 
-        if (TvHomeRows.ROW_FOLLOWED_VIDEOS in activeSet && !gqlAccountHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
+        if (TvHomeRows.ROW_FOLLOWED_VIDEOS in activeSet) {
             jobs += viewModelScope.launch {
-                followedVideos.value = loadPage(
-                    FollowedVideosDataSource(
-                        gqlQueryType = BroadcastType.ARCHIVE,
-                        gqlQuerySort = VideoSort.TIME,
-                        gqlHeaders = gqlAccountHeaders,
-                        graphQLRepository = graphQLRepository,
-                        enableIntegrity = enableIntegrity,
-                        networkLibrary = networkLibrary,
+                val twitchVods = if (activePlatform.includesTwitch && !gqlAccountHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
+                    loadPage(
+                        FollowedVideosDataSource(
+                            gqlQueryType = BroadcastType.ARCHIVE,
+                            gqlQuerySort = VideoSort.TIME,
+                            gqlHeaders = gqlAccountHeaders,
+                            graphQLRepository = graphQLRepository,
+                            enableIntegrity = enableIntegrity,
+                            networkLibrary = networkLibrary,
+                        )
                     )
-                ).filterNot { v ->
+                } else emptyList()
+
+                val kickVods = if (activePlatform.includesKick) {
+                    val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+                    val localLogins = runCatching {
+                        localChannelFollowsRepository.getAllByPlatform("kick").mapNotNull { it.userLogin }
+                    }.getOrDefault(emptyList())
+                    runCatching { kickRepo.getFollowedVideos(localLogins) }.getOrDefault(emptyList())
+                } else emptyList()
+
+                val combined = when (activePlatform) {
+                    com.github.andreyasadchy.xtra.platform.PlatformFilter.TWITCH -> twitchVods
+                    com.github.andreyasadchy.xtra.platform.PlatformFilter.KICK -> kickVods
+                    com.github.andreyasadchy.xtra.platform.PlatformFilter.ALL ->
+                        com.github.andreyasadchy.xtra.platform.PlatformMerge.mergeVideos(twitchVods, kickVods, byViews = false)
+                }
+                followedVideos.value = combined.filterNot { v ->
                     com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.isChannelBlocked(v.channelId, v.channelLogin) ||
                         com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.isCategoryBlocked(v.gameId, v.gameSlug, v.gameName)
                 }
@@ -392,7 +424,7 @@ class TvHomeViewModel(
             followedVideos.value = emptyList()
         }
 
-        if (TvHomeRows.ROW_RECOMMENDED in activeSet) {
+        if (TvHomeRows.ROW_RECOMMENDED in activeSet && activePlatform.includesTwitch) {
             jobs += viewModelScope.launch {
                 followedJob?.join()
                 val followedList = followed.value.orEmpty()
@@ -424,7 +456,7 @@ class TvHomeViewModel(
             recommended.value = emptyList()
         }
 
-        if (TvHomeRows.ROW_FOLLOWED_CLIPS in activeSet) {
+        if (TvHomeRows.ROW_FOLLOWED_CLIPS in activeSet && activePlatform.includesTwitch) {
             jobs += viewModelScope.launch {
                 followedJob?.join()
                 followedClips.value = loadFollowedTopClips(
@@ -439,7 +471,7 @@ class TvHomeViewModel(
             followedClips.value = emptyList()
         }
 
-        if (TvHomeRows.ROW_FOLLOWED_GAMES in activeSet) {
+        if (TvHomeRows.ROW_FOLLOWED_GAMES in activeSet && activePlatform.includesTwitch) {
             jobs += viewModelScope.launch {
                 kotlinx.coroutines.delay(250L)
                 followedGames.value = com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.filterGames(
@@ -458,7 +490,7 @@ class TvHomeViewModel(
             followedGames.value = emptyList()
         }
 
-        if (TvHomeRows.ROW_OFFLINE_CHANNELS in activeSet) {
+        if (TvHomeRows.ROW_OFFLINE_CHANNELS in activeSet && activePlatform.includesTwitch) {
             jobs += viewModelScope.launch {
                 if (followedJob != null) followedJob.join() else kotlinx.coroutines.delay(250L)
                 val liveIds = followed.value.orEmpty().mapNotNull { it.channelId }.toSet()
@@ -563,17 +595,31 @@ class TvHomeViewModel(
         if (TvHomeRows.ROW_GAMES in activeSet) {
             jobs += viewModelScope.launch {
                 kotlinx.coroutines.delay(250L)
-                games.value = loadPage(
-                    GamesDataSource(
-                        tags = null,
-                        gqlHeaders = gqlHeaders,
-                        graphQLRepository = graphQLRepository,
-                        helixHeaders = helixHeaders,
-                        helixRepository = helixRepository,
-                        enableIntegrity = enableIntegrity,
-                        networkLibrary = networkLibrary,
-                    )
+                val twitchGamesSource = GamesDataSource(
+                    tags = null,
+                    gqlHeaders = gqlHeaders,
+                    graphQLRepository = graphQLRepository,
+                    helixHeaders = helixHeaders,
+                    helixRepository = helixRepository,
+                    enableIntegrity = enableIntegrity,
+                    networkLibrary = networkLibrary,
                 )
+                val gamesSource = when (activePlatform) {
+                    com.github.andreyasadchy.xtra.platform.PlatformFilter.TWITCH -> twitchGamesSource
+                    com.github.andreyasadchy.xtra.platform.PlatformFilter.KICK -> {
+                        val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+                        com.github.andreyasadchy.xtra.repository.datasource.KickGamesDataSource(kickRepo)
+                    }
+                    com.github.andreyasadchy.xtra.platform.PlatformFilter.ALL -> {
+                        val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+                        com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource(
+                            twitchSource = twitchGamesSource,
+                            kickSource = com.github.andreyasadchy.xtra.repository.datasource.KickGamesDataSource(kickRepo),
+                            merge = { t, k -> com.github.andreyasadchy.xtra.platform.PlatformMerge.mergeGames(t, k) },
+                        )
+                    }
+                }
+                games.value = com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.filterGames(loadPage(gamesSource))
             }
         } else {
             games.value = emptyList()
@@ -733,7 +779,9 @@ class TvHomeViewModel(
             recentChannels.value = emptyList()
             return
         }
+        val activePlatform = com.github.andreyasadchy.xtra.platform.PlatformState.current
         val entries = com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.list(applicationContext)
+            .filter { activePlatform.includes(it.platform) }
         if (entries.isEmpty()) {
             recentChannels.value = emptyList()
             return
@@ -745,57 +793,99 @@ class TvHomeViewModel(
         val unfollowedOnly = com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.filterMode(applicationContext) ==
             com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.FILTER_UNFOLLOWED
 
-        val liveByLogin = mutableMapOf<String, Stream>()
+        val liveByKey = mutableMapOf<String, Stream>()
         val metaUpdates = mutableMapOf<String, Triple<String?, String?, String?>>()
-        runCatching {
-            val logins = entries.map { it.login }.distinct()
-            graphQLRepository.loadQueryUsersStream(networkLibrary, headers, logins = logins)
-                .data?.users?.forEach { user ->
-                    val login = user?.login ?: return@forEach
-                    val lower = login.lowercase()
-                    metaUpdates[lower] = Triple(user.id, user.displayName, user.profileImageURL)
-                    val st = user.stream ?: return@forEach
-                    liveByLogin[lower] = Stream(
-                        id = st.id,
-                        channelId = user.id,
-                        channelLogin = login,
-                        channelName = user.displayName ?: login,
-                        channelImageURL = user.profileImageURL,
-                        gameId = st.game?.id,
-                        gameSlug = st.game?.slug,
-                        gameName = st.game?.displayName,
-                        title = st.broadcaster?.broadcastSettings?.title,
-                        thumbnailURL = st.previewImageURL,
-                        createdAt = st.createdAt?.toString(),
-                        viewerCount = st.viewersCount,
-                        tags = st.freeformTags?.mapNotNull { it.name },
-                        language = st.broadcaster?.broadcastSettings?.language,
-                    )
-                }
+
+        val twitchEntries = entries.filter { it.platform == com.github.andreyasadchy.xtra.platform.Platform.TWITCH }
+        if (twitchEntries.isNotEmpty()) {
+            runCatching {
+                val logins = twitchEntries.map { it.login }.distinct()
+                graphQLRepository.loadQueryUsersStream(networkLibrary, headers, logins = logins)
+                    .data?.users?.forEach { user ->
+                        val login = user?.login ?: return@forEach
+                        val lower = login.lowercase()
+                        metaUpdates[lower] = Triple(user.id, user.displayName, user.profileImageURL)
+                        val st = user.stream ?: return@forEach
+                        liveByKey["twitch:$lower"] = Stream(
+                            id = st.id,
+                            channelId = user.id,
+                            channelLogin = login,
+                            channelName = user.displayName ?: login,
+                            channelImageURL = user.profileImageURL,
+                            gameId = st.game?.id,
+                            gameSlug = st.game?.slug,
+                            gameName = st.game?.displayName,
+                            title = st.broadcaster?.broadcastSettings?.title,
+                            thumbnailURL = st.previewImageURL,
+                            createdAt = st.createdAt?.toString(),
+                            viewerCount = st.viewersCount,
+                            tags = st.freeformTags?.mapNotNull { it.name },
+                            language = st.broadcaster?.broadcastSettings?.language,
+                        )
+                    }
+            }
         }
+
+        val kickEntries = entries.filter { it.platform == com.github.andreyasadchy.xtra.platform.Platform.KICK }
+        val kickMetaUpdates = mutableMapOf<String, Triple<String?, String?, String?>>()
+        if (kickEntries.isNotEmpty()) {
+            val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+            val kickResults = kotlinx.coroutines.coroutineScope {
+                kickEntries.take(12).map { ke ->
+                    async {
+                        ke.login.lowercase() to runCatching { kickRepo.getChannel(ke.login) }.getOrNull()
+                    }
+                }.map { it.await() }
+            }
+            for ((lower, info) in kickResults) {
+                if (info == null) continue
+                kickMetaUpdates[lower] = Triple(info.channelId, info.username, info.avatarUrl)
+                info.liveStream?.let { ls ->
+                    liveByKey["kick:$lower"] = ls
+                }
+            }
+        }
+
         if (metaUpdates.isNotEmpty()) {
-            com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.updateMetadataIfPresent(applicationContext, metaUpdates)
+            com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.updateMetadataIfPresent(
+                applicationContext,
+                metaUpdates,
+                com.github.andreyasadchy.xtra.platform.Platform.TWITCH,
+            )
+        }
+        if (kickMetaUpdates.isNotEmpty()) {
+            com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.updateMetadataIfPresent(
+                applicationContext,
+                kickMetaUpdates,
+                com.github.andreyasadchy.xtra.platform.Platform.KICK,
+            )
         }
 
         val followedSet = if (unfollowedOnly) {
             val set = HashSet<String>()
             followedJobToWait?.join()
             followed.value.orEmpty().forEach { s ->
-                s.channelLogin?.lowercase()?.let { set.add(it) }
+                s.channelLogin?.lowercase()?.let { set.add("${s.platform.wire}:$it") }
             }
             runCatching {
                 localChannelFollowsRepository.getAll().forEach { local ->
-                    local.userLogin?.lowercase()?.let { set.add(it) }
+                    local.userLogin?.lowercase()?.let { set.add("${local.platform}:$it") }
                 }
             }
             val setting = prefs.getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0
-            if (setting == 0 && !accountHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
+            if (setting == 0 && twitchEntries.isNotEmpty() && !accountHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
                 val remoteFollowed = graphQLRepository.fetchFollowedLoginsSubset(
                     networkLibrary = networkLibrary,
                     headers = accountHeaders,
-                    logins = entries.map { it.login }.distinct(),
+                    logins = twitchEntries.map { it.login }.distinct(),
                 )
-                remoteFollowed?.let { set.addAll(it) }
+                remoteFollowed?.forEach { set.add("twitch:$it") }
+            }
+            if (kickEntries.isNotEmpty()) {
+                val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+                runCatching { kickRepo.getFollowedChannels() }.getOrDefault(emptyList()).forEach { u ->
+                    u.login?.lowercase()?.let { set.add("kick:$it") }
+                }
             }
             set
         } else {
@@ -803,10 +893,11 @@ class TvHomeViewModel(
         }
 
         val refreshedEntries = com.github.andreyasadchy.xtra.ui.tv.TvRecentChannels.list(applicationContext)
+            .filter { activePlatform.includes(it.platform) }
         recentChannels.value = refreshedEntries.mapNotNull { entry ->
-            val lower = entry.login.lowercase()
-            if (unfollowedOnly && lower in followedSet) return@mapNotNull null
-            val live = liveByLogin[lower]
+            val key = "${entry.platform.wire}:${entry.login.lowercase()}"
+            if (unfollowedOnly && key in followedSet) return@mapNotNull null
+            val live = liveByKey[key]
             if (live != null && com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.isCategoryBlocked(live.gameId, live.gameSlug, live.gameName)) {
                 return@mapNotNull null
             }
@@ -820,7 +911,7 @@ class TvHomeViewModel(
     /** Source of the "Followed live" row, also used by the player to load the list again (the other streams, left / right). */
     fun createFollowedSource(): PagingSource<Int, Stream> {
         val prefs = applicationContext.prefs()
-        return FollowedStreamsDataSource(
+        val twitchSource = FollowedStreamsDataSource(
             userId = applicationContext.tokenPrefs().getString(C.USER_ID, null),
             localChannelFollowsRepository = localChannelFollowsRepository,
             gqlHeaders = TwitchApiHelper.getGQLAccountHeaders(applicationContext),
@@ -830,6 +921,26 @@ class TvHomeViewModel(
             enableIntegrity = prefs.getBoolean(C.ENABLE_INTEGRITY, false),
             networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
         )
+        val activePlatform = com.github.andreyasadchy.xtra.platform.PlatformState.current
+        if (activePlatform == com.github.andreyasadchy.xtra.platform.PlatformFilter.TWITCH) {
+            return twitchSource
+        }
+        val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+        val kickSource = com.github.andreyasadchy.xtra.repository.datasource.KickFollowedStreamsDataSource(
+            kickRepository = kickRepo,
+            localFollowsRepository = localChannelFollowsRepository,
+        )
+        if (activePlatform == com.github.andreyasadchy.xtra.platform.PlatformFilter.KICK) {
+            return kickSource
+        }
+        return com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource(
+            twitchSource = twitchSource,
+            kickSource = kickSource,
+            merge = { t, k ->
+                val favs = TvFavorites.items.value.map { it.login }
+                com.github.andreyasadchy.xtra.platform.PlatformMerge.mergeStreams(t, k, favoriteOrder = favs)
+            },
+        )
     }
 
     /** Source of the "Popular" row, also used by the player to load the list again (the other streams, left / right). */
@@ -837,7 +948,7 @@ class TvHomeViewModel(
         val prefs = applicationContext.prefs()
         // languages of the "Popular" row, chosen in the settings (all when none)
         val languages = prefs.getStringSet(C.TV_HOME_LANGUAGES, null)?.filter { it.isNotBlank() }?.ifEmpty { null }
-        return StreamsDataSource(
+        val twitchSource = StreamsDataSource(
             gqlQueryLanguages = languages?.mapNotNull { language -> Language.entries.find { it.rawValue == language } },
             gqlQuerySort = StreamSort.VIEWER_COUNT,
             gqlLanguages = languages,
@@ -850,12 +961,31 @@ class TvHomeViewModel(
             enableIntegrity = prefs.getBoolean(C.ENABLE_INTEGRITY, false),
             networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
         )
+        val activePlatform = com.github.andreyasadchy.xtra.platform.PlatformState.current
+        if (activePlatform == com.github.andreyasadchy.xtra.platform.PlatformFilter.TWITCH) {
+            return twitchSource
+        }
+        val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+        val kickSource = com.github.andreyasadchy.xtra.repository.datasource.KickStreamsDataSource(
+            kickRepository = kickRepo,
+            languageCode = languages?.singleOrNull(),
+        )
+        if (activePlatform == com.github.andreyasadchy.xtra.platform.PlatformFilter.KICK) {
+            return kickSource
+        }
+        return com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource(
+            twitchSource = twitchSource,
+            kickSource = kickSource,
+            merge = { t, k -> com.github.andreyasadchy.xtra.platform.PlatformMerge.mergeStreams(t, k) },
+            comparator = com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource.STREAM_VIEWERS_DESC,
+            uniqueKey = { it.uniqueKey },
+        )
     }
 
     /** Source of a row of the popular streams of one language. */
     fun createLanguageSource(language: String): PagingSource<Int, Stream> {
         val prefs = applicationContext.prefs()
-        return StreamsDataSource(
+        val twitchSource = StreamsDataSource(
             gqlQueryLanguages = Language.entries.filter { it.rawValue == language },
             gqlQuerySort = StreamSort.VIEWER_COUNT,
             gqlLanguages = listOf(language),
@@ -868,6 +998,25 @@ class TvHomeViewModel(
             enableIntegrity = prefs.getBoolean(C.ENABLE_INTEGRITY, false),
             networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
         )
+        val activePlatform = com.github.andreyasadchy.xtra.platform.PlatformState.current
+        if (activePlatform == com.github.andreyasadchy.xtra.platform.PlatformFilter.TWITCH) {
+            return twitchSource
+        }
+        val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+        val kickSource = com.github.andreyasadchy.xtra.repository.datasource.KickStreamsDataSource(
+            kickRepository = kickRepo,
+            languageCode = language,
+        )
+        if (activePlatform == com.github.andreyasadchy.xtra.platform.PlatformFilter.KICK) {
+            return kickSource
+        }
+        return com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource(
+            twitchSource = twitchSource,
+            kickSource = kickSource,
+            merge = { t, k -> com.github.andreyasadchy.xtra.platform.PlatformMerge.mergeStreams(t, k) },
+            comparator = com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource.STREAM_VIEWERS_DESC,
+            uniqueKey = { it.uniqueKey },
+        )
     }
 
     /** Source of a pinned category stream row (`cat:<gameId>:<langMode>:<slug>:<name>`). */
@@ -878,7 +1027,7 @@ class TvHomeViewModel(
         } else {
             null
         }
-        return GameStreamsDataSource(
+        val twitchSource = GameStreamsDataSource(
             gameId = spec.gameId,
             gameSlug = spec.slug.ifBlank { null },
             gameName = spec.name,
@@ -893,6 +1042,27 @@ class TvHomeViewModel(
             helixRepository = helixRepository,
             enableIntegrity = prefs.getBoolean(C.ENABLE_INTEGRITY, false),
             networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
+        )
+        val activePlatform = com.github.andreyasadchy.xtra.platform.PlatformState.current
+        if (activePlatform == com.github.andreyasadchy.xtra.platform.PlatformFilter.TWITCH) {
+            return twitchSource
+        }
+        val kickSlug = com.github.andreyasadchy.xtra.platform.PlatformMerge.kickCategorySlugFor(spec.name, spec.slug)
+        val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+        val kickSource = com.github.andreyasadchy.xtra.repository.datasource.KickStreamsDataSource(
+            kickRepository = kickRepo,
+            categorySlug = kickSlug,
+            languageCode = languages?.firstOrNull(),
+        )
+        if (activePlatform == com.github.andreyasadchy.xtra.platform.PlatformFilter.KICK) {
+            return kickSource
+        }
+        return com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource(
+            twitchSource = twitchSource,
+            kickSource = kickSource,
+            merge = { t, k -> com.github.andreyasadchy.xtra.platform.PlatformMerge.mergeStreams(t, k) },
+            comparator = com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource.STREAM_VIEWERS_DESC,
+            uniqueKey = { it.uniqueKey },
         )
     }
 
@@ -1151,8 +1321,10 @@ class TvHomeViewModel(
         internal const val MAX_RECOMMENDED_STREAMS = 150
         internal const val MAX_RECOMMENDED_PAGES = 8
 
-        internal fun streamUniqueKey(stream: Stream): String? =
-            (stream.channelId ?: stream.channelLogin)?.lowercase()?.takeIf { it.isNotBlank() }
+        internal fun streamUniqueKey(stream: Stream): String? {
+            val base = (stream.channelId ?: stream.channelLogin)?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+            return "${stream.platform.wire}:$base"
+        }
 
         /** Appends unique streams from [incoming] onto [existing], preserving order and capping at [maxItems]. */
         internal fun mergeUniqueStreams(

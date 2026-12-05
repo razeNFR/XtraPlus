@@ -70,8 +70,7 @@ class GameStreamsViewModel(
     private val relevance: Boolean
         get() = sort == StreamsSortDialog.SORT_RELEVANCE && TwitchApiHelper.isLoggedIn(applicationContext)
 
-    /** Source of the list with the current sort and filters, also used by the player to load the list again (the other streams, left / right). */
-    fun createSource() = GameStreamsDataSource(
+    private fun createTwitchSource() = GameStreamsDataSource(
         gameId = args.gameId,
         gameSlug = args.gameSlug,
         gameName = args.gameName,
@@ -102,6 +101,51 @@ class GameStreamsViewModel(
         enableIntegrity = applicationContext.prefs().getBoolean(C.ENABLE_INTEGRITY, false),
         networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
     )
+
+    /** Source of the list with the current sort and filters, also used by the player to load the list again (the other streams, left / right). */
+    fun createSource(): androidx.paging.PagingSource<Int, com.github.andreyasadchy.xtra.model.ui.Stream> {
+        val gamePlatform = com.github.andreyasadchy.xtra.platform.Platform.fromWire(args.platform)
+        val kickSlug = args.kickGameSlug?.takeIf { it.isNotBlank() }
+            ?: if (gamePlatform == com.github.andreyasadchy.xtra.platform.Platform.KICK) args.gameSlug else null
+        val hasKick = !kickSlug.isNullOrBlank()
+        val isKickOnly = gamePlatform == com.github.andreyasadchy.xtra.platform.Platform.KICK
+
+        if (!hasKick) return createTwitchSource()
+
+        val kickRepo = (applicationContext.applicationContext as XtraApp).xtraModule.kickRepository
+        val kickSort = when (sort) {
+            StreamsSortDialog.SORT_VIEWERS_ASC -> "asc"
+            StreamsSortDialog.RECENT -> "recent"
+            else -> "desc"
+        }
+        val kickSource = com.github.andreyasadchy.xtra.repository.datasource.KickStreamsDataSource(
+            kickRepository = kickRepo,
+            categorySlug = kickSlug,
+            languageCode = languages.firstOrNull(),
+            ascending = sort == StreamsSortDialog.SORT_VIEWERS_ASC,
+            sort = kickSort,
+        )
+        if (isKickOnly) return kickSource
+
+        val cmp = when (sort) {
+            StreamsSortDialog.SORT_VIEWERS_ASC -> com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource.STREAM_VIEWERS_ASC
+            StreamsSortDialog.RECENT -> com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource.STREAM_RECENT_DESC
+            else -> com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource.STREAM_VIEWERS_DESC
+        }
+        return com.github.andreyasadchy.xtra.repository.datasource.MergedPagingSource(
+            twitchSource = createTwitchSource(),
+            kickSource = kickSource,
+            merge = { t, k ->
+                com.github.andreyasadchy.xtra.platform.PlatformMerge.mergeStreams(
+                    twitch = t,
+                    kick = k,
+                    ascendingViewers = sort == StreamsSortDialog.SORT_VIEWERS_ASC,
+                )
+            },
+            comparator = cmp,
+            uniqueKey = { it.uniqueKey },
+        )
+    }
 
     suspend fun getGameSort(id: String): GameSort? {
         return gameSortRepository.getById(id)
