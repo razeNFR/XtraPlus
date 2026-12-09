@@ -2134,6 +2134,66 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     /**
+     * Mobile only: in portrait, moves stream info pills (uptime / viewers / quality) cleanly below the
+     * channel/category header (Option A) so the bottom bar stays 100% free for buttons with zero overlap,
+     * and caps topRightScroll width so channel title always remains readable even if many top buttons are enabled.
+     * In landscape, restores centered bottom positioning untouched. Zero impact on Android TV.
+     */
+    private fun applyMobilePortraitHudArrangement(portrait: Boolean) {
+        if (isTv) return
+        val b = _binding ?: return
+        val density = resources.displayMetrics.density
+        val streamInfo = b.playerControls.streamInfoLayout
+        val infoLp = streamInfo.layoutParams as? android.widget.RelativeLayout.LayoutParams
+        if (infoLp != null) {
+            if (portrait) {
+                infoLp.removeRule(android.widget.RelativeLayout.ABOVE)
+                infoLp.removeRule(android.widget.RelativeLayout.CENTER_HORIZONTAL)
+                infoLp.addRule(android.widget.RelativeLayout.BELOW, R.id.topLeftLayout)
+                infoLp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
+                infoLp.marginStart = (12f * density).toInt()
+                infoLp.topMargin = (4f * density).toInt()
+                infoLp.bottomMargin = 0
+            } else {
+                infoLp.removeRule(android.widget.RelativeLayout.BELOW)
+                infoLp.removeRule(android.widget.RelativeLayout.ALIGN_PARENT_START)
+                infoLp.addRule(android.widget.RelativeLayout.ABOVE, R.id.bottomLayout)
+                infoLp.addRule(android.widget.RelativeLayout.CENTER_HORIZONTAL)
+                infoLp.marginStart = 0
+                infoLp.topMargin = 0
+                infoLp.bottomMargin = (6f * density).toInt()
+            }
+            streamInfo.layoutParams = infoLp
+        }
+        b.playerControls.topRightScroll?.let { scroll ->
+            if (portrait) {
+                val maxTopRightWidth = (resources.displayMetrics.widthPixels * 0.56f).toInt()
+                scroll.post {
+                    if (_binding == null || !isPortrait || isTv) return@post
+                    val contentWidth = b.playerControls.topRightLayout.measuredWidth
+                    val targetWidth = if (contentWidth > maxTopRightWidth) maxTopRightWidth else ViewGroup.LayoutParams.WRAP_CONTENT
+                    if (scroll.layoutParams.width != targetWidth) {
+                        scroll.updateLayoutParams { width = targetWidth }
+                    }
+                }
+            } else if (scroll.layoutParams.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                scroll.updateLayoutParams { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+            }
+        }
+    }
+
+    private fun applyPortraitOverlayChatFade(enabled: Boolean) {
+        val recycler = view?.findViewById<RecyclerView>(R.id.recyclerView) ?: return
+        if (enabled) {
+            recycler.isVerticalFadingEdgeEnabled = true
+            recycler.setFadingEdgeLength((28f * resources.displayMetrics.density).toInt())
+        } else if (recycler.isVerticalFadingEdgeEnabled) {
+            recycler.isVerticalFadingEdgeEnabled = false
+            recycler.setFadingEdgeLength(0)
+        }
+    }
+
+    /**
      * Mobile only: toggles vertical fullscreen portrait mode (full-height video with chat overlaid over a bottom
      * gradient scrim) vs standard split portrait (16:9 video on top, chat below). Zero impact on Android TV.
      */
@@ -2151,6 +2211,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 chatLayout.portraitOverlayFraction = 0.42f
                 chatLayout.setBackgroundResource(R.drawable.mobile_portrait_chat_scrim)
                 chatLayout.updatePadding(top = (8 * resources.displayMetrics.density).toInt())
+                applyPortraitOverlayChatFade(true)
                 playerLayout.updateLayoutParams<FrameLayout.LayoutParams> {
                     width = ViewGroup.LayoutParams.MATCH_PARENT
                     height = ViewGroup.LayoutParams.MATCH_PARENT
@@ -2184,10 +2245,14 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     }
                 }
                 updatePortraitFullscreenControlsPadding()
-                chatLayout.post { updatePortraitFullscreenControlsPadding() }
+                chatLayout.post {
+                    updatePortraitFullscreenControlsPadding()
+                    applyPortraitOverlayChatFade(isPortraitFullscreen)
+                }
             } else {
                 chatLayout.portraitOverlayFraction = 0f
                 chatLayout.updatePadding(top = 0)
+                applyPortraitOverlayChatFade(false)
                 savedChatDefaultBackground?.let { chatLayout.background = it }
                 updatePortraitFullscreenControlsPadding()
                 if (isPortrait) {
@@ -2206,6 +2271,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     private fun initLayout() {
         with(binding) {
+            applyMobilePortraitHudArrangement(isPortrait)
             if (isPortrait) {
                 requireActivity().window.decorView.setOnSystemUiVisibilityChangeListener(null)
                 showStatusBar()
@@ -2246,6 +2312,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 chatLayout.isPortrait = true
                 chatLayout.portraitOverlayFraction = 0f
                 chatLayout.updatePadding(top = 0)
+                applyPortraitOverlayChatFade(false)
                 savedChatDefaultBackground?.let { chatLayout.background = it }
                 playerControls.root.updatePadding(bottom = 0)
                 with(playerControls) {
@@ -2280,6 +2347,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 isPortraitFullscreen = false
                 chatLayout.portraitOverlayFraction = 0f
                 chatLayout.updatePadding(top = 0)
+                applyPortraitOverlayChatFade(false)
                 savedChatDefaultBackground?.let { chatLayout.background = it }
                 playerControls.root.updatePadding(bottom = 0)
                 playerControls.portraitFullscreen?.visibility = View.GONE

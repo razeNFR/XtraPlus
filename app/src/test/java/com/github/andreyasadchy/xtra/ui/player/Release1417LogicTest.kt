@@ -192,4 +192,29 @@ class Release1417LogicTest {
             ),
         )
     }
+
+    @Test
+    fun `portrait overlay chat rises above soft keyboard while preserving video peek`() {
+        // 2400px phone, keyboard open (950px) -> content stays visible above keyboard AND top video stays visible
+        val totalWithKeyboard = com.github.andreyasadchy.xtra.ui.view.ChatLayout.computePortraitOverlayHeight(
+            parentHeightPx = 2400,
+            bottomPaddingPx = 950,
+            overlayFraction = 0.42f,
+            minContentHeightPx = 540,
+            minVideoPeekPx = 420,
+        )
+        val visibleChatContent = totalWithKeyboard - 950
+        assertTrue("Expected >= 540px chat content above keyboard, got $visibleChatContent", visibleChatContent >= 540)
+        assertTrue("Expected top video peek >= 420px, got ${2400 - totalWithKeyboard}", 2400 - totalWithKeyboard >= 420)
+
+        // Keyboard closed (100px nav bar) -> ~42% content + 100px nav bar
+        val totalWithoutKeyboard = com.github.andreyasadchy.xtra.ui.view.ChatLayout.computePortraitOverlayHeight(
+            parentHeightPx = 2400,
+            bottomPaddingPx = 100,
+            overlayFraction = 0.42f,
+            minContentHeightPx = 540,
+            minVideoPeekPx = 420,
+        )
+        assertEquals(1108, totalWithoutKeyboard)
+    }
 }
