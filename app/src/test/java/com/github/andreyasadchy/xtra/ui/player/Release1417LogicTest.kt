@@ -155,4 +155,41 @@ class Release1417LogicTest {
             ),
         )
     }
+
+    @Test
+    fun `portrait fullscreen controls sit above visible chat or system nav bar`() {
+        // Chat visible (900px tall) -> controls pushed above chat
+        assertEquals(
+            900,
+            PlayerFragment.computePortraitFullscreenControlsBottomPadding(
+                isPortraitFullscreen = true,
+                chatVisible = true,
+                chatHeightPx = 900,
+                fallbackOverlayHeightPx = 800,
+                systemBottomInsetPx = 120,
+            ),
+        )
+        // Chat hidden -> controls sit cleanly above Android nav bar inset
+        assertEquals(
+            120,
+            PlayerFragment.computePortraitFullscreenControlsBottomPadding(
+                isPortraitFullscreen = true,
+                chatVisible = false,
+                chatHeightPx = 900,
+                fallbackOverlayHeightPx = 800,
+                systemBottomInsetPx = 120,
+            ),
+        )
+        // Standard portrait / landscape / TV -> zero extra padding
+        assertEquals(
+            0,
+            PlayerFragment.computePortraitFullscreenControlsBottomPadding(
+                isPortraitFullscreen = false,
+                chatVisible = true,
+                chatHeightPx = 900,
+                fallbackOverlayHeightPx = 800,
+                systemBottomInsetPx = 120,
+            ),
+        )
+    }
 }

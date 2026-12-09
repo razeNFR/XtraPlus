@@ -1624,4 +1624,5 @@
     <string name="player_portrait_auto_vertical">縦配信で自動フルスクリーン</string>
     <string name="player_portrait_auto_vertical_summary">縦長（9:16）配信を視聴する際、自動的に縦全画面＋下部チャットオーバーレイで表示します</string>
     <string name="tv_prediction_must_accept_tos">ポイントを賭ける前に twitch.tv で予想の利用規約に一度同意する必要があります</string>
+    <string name="player_portrait_fullscreen_summary">縦画面でチャットをオーバーレイ表示する縦フルスクリーン切替ボタンを表示する</string>
 </resources>

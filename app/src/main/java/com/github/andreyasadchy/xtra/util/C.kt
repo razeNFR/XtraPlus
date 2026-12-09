@@ -406,6 +406,7 @@ object C {
     const val TV_MULTISTREAM_COMPAT_DECODER = "tv_multistream_compat_decoder"
     const val PLAYER_DEFAULT_VOD_QUALITY = "player_default_vod_quality"
     const val PLAYER_VOD_QUALITY = "player_vod_quality"
+    const val PLAYER_PORTRAIT_FULLSCREEN = "player_portrait_fullscreen"
     const val PLAYER_PORTRAIT_AUTO_VERTICAL = "player_portrait_auto_vertical"
     const val TV_HIDE_MENU_STATS = "tv_hide_menu_stats"
     const val TV_BACK_CLOSES_MENU = "tv_back_closes_menu"

@@ -1624,4 +1624,5 @@
     <string name="player_portrait_auto_vertical">Plein écran auto pour les lives verticaux</string>
     <string name="player_portrait_auto_vertical_summary">Remplit automatiquement l\'écran en mode portrait avec le chat superposé pour les lives verticaux (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch demande d\'accepter les conditions des Prédictions une fois sur twitch.tv avant de parier</string>
+    <string name="player_portrait_fullscreen_summary">Afficher un bouton en mode portrait pour passer en plein écran vertical avec le chat superposé</string>
 </resources>

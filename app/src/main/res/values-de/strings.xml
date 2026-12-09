@@ -1624,4 +1624,5 @@
     <string name="player_portrait_auto_vertical">Auto-Vollbild für vertikale Streams</string>
     <string name="player_portrait_auto_vertical_summary">Füllt im Hochformat bei vertikalen (9:16) Streams automatisch den Bildschirm mit eingeblendetem Chat</string>
     <string name="tv_prediction_must_accept_tos">Twitch erfordert das einmalige Akzeptieren der Vorhersage-Bedingungen auf twitch.tv vor dem Wetten</string>
+    <string name="player_portrait_fullscreen_summary">Schaltfläche im Hochformat anzeigen, um in den vertikalen Vollbildmodus mit eingeblendetem Chat zu wechseln</string>
 </resources>

@@ -1624,4 +1624,5 @@
     <string name="player_portrait_auto_vertical">ملء الشاشة تلقائياً للبث العمودي</string>
     <string name="player_portrait_auto_vertical_summary">ملء الشاشة تلقائياً في الوضع العمودي مع تراكب الدردشة عند مشاهدة بث عمودي (9:16)</string>
     <string name="tv_prediction_must_accept_tos">يتطلب Twitch قبول شروط التوقعات مرة واحدة على twitch.tv قبل المراهنة بنقاط القناة</string>
+    <string name="player_portrait_fullscreen_summary">إظهار زر في الوضع العمودي للتبديل إلى ملء الشاشة العمودي مع تراكب الدردشة</string>
 </resources>

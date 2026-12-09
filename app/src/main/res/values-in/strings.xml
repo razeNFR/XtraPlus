@@ -1625,4 +1625,5 @@
     <string name="player_portrait_auto_vertical">Layar penuh otomatis untuk stream vertikal</string>
     <string name="player_portrait_auto_vertical_summary">Otomatis memenuhi layar dalam mode potret dengan chat di bagian bawah saat menonton stream vertikal (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch mengharuskan Anda menyetujui ketentuan Prediksi sekali di twitch.tv sebelum bertaruh poin</string>
+    <string name="player_portrait_fullscreen_summary">Tampilkan tombol di mode potret untuk beralih ke layar penuh vertikal dengan chat di bagian bawah</string>
 </resources>

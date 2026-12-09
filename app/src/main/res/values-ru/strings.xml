@@ -1624,4 +1624,5 @@
     <string name="player_portrait_auto_vertical">Авто-полный экран для вертикальных стримов</string>
     <string name="player_portrait_auto_vertical_summary">Автоматически разворачивать вертикальные (9:16) стримы на весь экран с чатом поверх видео</string>
     <string name="tv_prediction_must_accept_tos">Twitch требует один раз принять условия Прогнозов на twitch.tv перед ставкой</string>
+    <string name="player_portrait_fullscreen_summary">Показывать кнопку в портретном режиме для переключения в вертикальный полноэкранный режим с чатом поверх видео</string>
 </resources>

@@ -1624,4 +1624,5 @@
     <string name="player_portrait_auto_vertical">竖屏直播自动全屏</string>
     <string name="player_portrait_auto_vertical_summary">观看竖屏 (9:16) 直播时自动全屏显示并将聊天室叠加在底部</string>
     <string name="tv_prediction_must_accept_tos">Twitch 要求在下注频道点数前先在 twitch.tv 上接受一次竞猜条款</string>
+    <string name="player_portrait_fullscreen_summary">在竖屏模式下显示切换按钮，以开启叠加聊天室的竖屏全屏模式</string>
 </resources>

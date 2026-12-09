@@ -251,6 +251,14 @@
         app:singleLineTitle="false" />
 
     <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:icon="@drawable/mobile_ic_portrait_fullscreen"
+        android:key="player_portrait_fullscreen"
+        android:summary="@string/player_portrait_fullscreen_summary"
+        android:title="@string/player_portrait_fullscreen"
+        app:singleLineTitle="false" />
+
+    <SwitchPreferenceCompat
         android:defaultValue="true"
         android:key="player_fullscreen"
         android:title="@string/fullscreen"

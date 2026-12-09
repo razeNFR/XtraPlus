@@ -1629,4 +1629,5 @@
     <string name="player_portrait_auto_vertical">Pantalla completa automática en directos verticales</string>
     <string name="player_portrait_auto_vertical_summary">Llena automáticamente la pantalla en vertical con chat superpuesto en directos verticales (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch requiere aceptar los términos de Predicciones una vez en twitch.tv antes de apostar</string>
+    <string name="player_portrait_fullscreen_summary">Mostrar un botón en modo vertical para cambiar a pantalla completa vertical con chat superpuesto</string>
 </resources>

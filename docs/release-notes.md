@@ -2,8 +2,8 @@
 
 ### New Features
 - **Mobile Fullscreen Portrait Mode (Shorts / TikTok Style)**:
-  - Watch vertical/portrait streams (or any stream in portrait) full-screen on your phone with chat overlaid cleanly at the bottom over a dark gradient scrim.
-  - Automatically activates on vertical (9:16) streams (toggleable in *Settings → Player → Auto fullscreen for vertical streams*) and can be toggled anytime via the new vertical fullscreen button in the portrait player HUD.
+  - Watch vertical/portrait streams (or any stream in portrait) full-screen on your phone with chat overlaid cleanly at the bottom over a dark gradient scrim, while keeping all player controls above the chat.
+  - Off by default — enable the **Vertical fullscreen** button in *Settings → Player → Player buttons* and/or **Auto fullscreen for vertical streams** in *Settings → Player*.
 - **Separate Default VOD Quality (TV & Mobile)**:
   - Set an independent default resolution for VODs & Clips in *Settings → Player → Default VOD quality* (defaults to *Same as live*, unchanged by default) without overwriting your saved live stream quality — ideal for watching sped-up VODs at 720p on lighter boxes.
 - **TV Preview Quality Option (`160p` / `360p`)**:

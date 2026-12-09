@@ -1625,4 +1625,5 @@
     <string name="player_portrait_auto_vertical">Dikey yayınlar için otomatik tam ekran</string>
     <string name="player_portrait_auto_vertical_summary">Dikey (9:16) yayınlarda ekranı otomatik doldurur ve sohbeti alta yerleştirir</string>
     <string name="tv_prediction_must_accept_tos">Twitch, puan yatırmadan önce twitch.tv üzerinden Tahmin şartlarını bir kez kabul etmenizi ister</string>
+    <string name="player_portrait_fullscreen_summary">Dikey modda sohbetin üstte göründüğü dikey tam ekrana geçmek için bir düğme göster</string>
 </resources>
