@@ -85,6 +85,8 @@ class LoginActivity : AppCompatActivity() {
     private var codeJob: kotlinx.coroutines.Job? = null
     private var startPageLogin: (() -> Unit)? = null
     private var webViewRendererDead = false
+    private var webViewSoftwareRetryUsed = false
+    private var activeWebView: WebView? = null
 
     companion object {
 
@@ -313,43 +315,109 @@ class LoginActivity : AppCompatActivity() {
                 setupTvScreen(networkLibrary, helixClientId, helixAuthUrl)
             }
             CookieManager.getInstance().removeAllCookies(null)
+            activeWebView = webView
             val isLightTheme = obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.isLightTheme)).use {
                 it.getBoolean(0, false)
             }
-            @Suppress("DEPRECATION")
-            if (!isLightTheme && (!isTv || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)) {
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                    WebSettingsCompat.setForceDark(webView.settings, WebSettingsCompat.FORCE_DARK_ON)
+            fun configureLoginWebView(target: WebView, softwareFallback: Boolean) {
+                @Suppress("DEPRECATION")
+                if (!isLightTheme && !softwareFallback && (!isTv || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q)) {
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                        WebSettingsCompat.setForceDark(target.settings, WebSettingsCompat.FORCE_DARK_ON)
+                    }
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
+                        WebSettingsCompat.setForceDarkStrategy(target.settings, WebSettingsCompat.DARK_STRATEGY_WEB_THEME_DARKENING_ONLY)
+                    }
                 }
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
-                    WebSettingsCompat.setForceDarkStrategy(webView.settings, WebSettingsCompat.DARK_STRATEGY_WEB_THEME_DARKENING_ONLY)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    target.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                    if (isTv) {
+                        target.defaultFocusHighlightEnabled = false
+                    }
                 }
-            }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
-            }
-            webView.settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                builtInZoomControls = true
-                displayZoomControls = false
-                if (isTv) {
-                    cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                if (softwareFallback) {
+                    target.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                 }
+                target.isFocusable = true
+                target.isFocusableInTouchMode = true
+                target.settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                    if (isTv) {
+                        cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+                    }
+                    if (softwareFallback) {
+                        // Lighter mobile Twitch login flow ONLY after a Chromium WebView renderer crash (e.g. Fire OS 7)
+                        userAgentString = "Mozilla/5.0 (Linux; Android 9; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/90.0.4430.210 Mobile Safari/537.36"
+                    }
+                }
+                target.webChromeClient = WebChromeClient()
             }
-            webView.webChromeClient = WebChromeClient()
-            webView.webViewClient = object : WebViewClientCompat() {
+            configureLoginWebView(webView, softwareFallback = false)
+            val loginClient = object : WebViewClientCompat() {
 
                 override fun onRenderProcessGone(
                     view: WebView,
                     detail: android.webkit.RenderProcessGoneDetail,
                 ): Boolean {
                     // Prevent Android/Fire OS from killing the whole app process when the WebView renderer OOMs or crashes
+                    val parent = view.parent as? ViewGroup
+                    val oldIndex = parent?.indexOfChild(view) ?: -1
+                    val oldParams = view.layoutParams
+                    val wasReadingHeaders = readHeaders
+                    val wasCheckingUrl = checkUrl
+                    parent?.removeView(view)
+                    runCatching { view.destroy() }
+                    if (activeWebView === view) {
+                        activeWebView = null
+                    }
+                    if (tvRemotePageView === view) {
+                        tvRemotePageView = null
+                        tvRemotePage = false
+                    }
+
+                    // 1st crash only (never triggered on devices without WebView crashes):
+                    // Recreate a fresh WebView in software rendering mode with lighter mobile Twitch login + full TV remote focus.
+                    if (!webViewSoftwareRetryUsed && parent != null && !isFinishing && !isDestroyed) {
+                        webViewSoftwareRetryUsed = true
+                        runCatching { coil3.SingletonImageLoader.get(applicationContext).memoryCache?.clear() }
+                        val freshView = runCatching { WebView(this@LoginActivity) }.getOrNull()
+                        if (freshView != null) {
+                            freshView.id = R.id.webView
+                            freshView.visibility = View.VISIBLE
+                            configureLoginWebView(freshView, softwareFallback = true)
+                            freshView.webViewClient = this
+                            if (oldIndex >= 0 && oldParams != null) {
+                                parent.addView(freshView, oldIndex, oldParams)
+                            } else if (oldParams != null) {
+                                parent.addView(freshView, oldParams)
+                            } else {
+                                parent.addView(freshView)
+                            }
+                            activeWebView = freshView
+                            readHeaders = wasReadingHeaders
+                            checkUrl = wasCheckingUrl || (!wasReadingHeaders && apiSetting != 1)
+                            Toast.makeText(
+                                this@LoginActivity,
+                                getString(R.string.login_webview_retrying_light),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            freshView.requestFocus()
+                            val retryUrl = if (readHeaders || apiSetting == 1) {
+                                "https://m.twitch.tv/login"
+                            } else {
+                                helixAuthUrl
+                            }
+                            freshView.loadUrl(retryUrl)
+                            return true
+                        }
+                    }
+
                     webViewRendererDead = true
                     readHeaders = false
                     checkUrl = false
-                    (view.parent as? ViewGroup)?.removeView(view)
-                    runCatching { view.destroy() }
                     Toast.makeText(
                         this@LoginActivity,
                         getString(R.string.login_webview_crashed),
@@ -504,19 +572,18 @@ class LoginActivity : AppCompatActivity() {
                     }
                 }
             }
-            if (isTv) {
-                // no frame of the system around the whole page when it takes the focus
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    webView.defaultFocusHighlightEnabled = false
-                }
-            }
+            webView.webViewClient = loginClient
             startPageLogin = {
-                if (apiSetting == 1) {
-                    readHeaders = true
-                    webView.loadUrl("https://www.twitch.tv/login")
-                } else {
-                    checkUrl = true
-                    webView.loadUrl(helixAuthUrl)
+                val targetView = activeWebView
+                if (targetView != null && !webViewRendererDead) {
+                    val loginUrl = if (webViewSoftwareRetryUsed) "https://m.twitch.tv/login" else "https://www.twitch.tv/login"
+                    if (apiSetting == 1) {
+                        readHeaders = true
+                        targetView.loadUrl(loginUrl)
+                    } else {
+                        checkUrl = true
+                        targetView.loadUrl(helixAuthUrl)
+                    }
                 }
             }
             if (!isTv) {
@@ -551,7 +618,8 @@ class LoginActivity : AppCompatActivity() {
                 },
                 onPage = {
                     resetLogin()
-                    if (webViewRendererDead) {
+                    val currentWebView = activeWebView
+                    if (webViewRendererDead || currentWebView == null) {
                         tvStep = 1
                         tvScreen?.visibility = View.GONE
                         setupExternalCodeLogin(networkLibrary, helixClientId, helixAuthUrl)
@@ -563,12 +631,12 @@ class LoginActivity : AppCompatActivity() {
                     tvScreen?.visibility = View.GONE
                     CookieManager.getInstance().removeAllCookies(null)
                     with(binding) {
-                        webView.visibility = View.VISIBLE
+                        currentWebView.visibility = View.VISIBLE
                         textZoom.visibility = View.GONE
                         havingTrouble.visibility = View.GONE
                         havingTrouble.isClickable = false
                         havingTrouble.isFocusable = false
-                        webView.requestFocus()
+                        currentWebView.requestFocus()
                     }
                     startPageLogin?.invoke()
                 },
@@ -617,9 +685,9 @@ class LoginActivity : AppCompatActivity() {
         checkUrl = false
         with(binding) {
             if (!webViewRendererDead) {
-                webView.stopLoading()
-                webView.loadUrl("about:blank")
-                webView.visibility = View.GONE
+                activeWebView?.stopLoading()
+                activeWebView?.loadUrl("about:blank")
+                activeWebView?.visibility = View.GONE
             }
             textZoom.visibility = View.GONE
             havingTrouble.visibility = View.GONE
@@ -699,7 +767,7 @@ class LoginActivity : AppCompatActivity() {
         with(binding) {
             textZoom.setOnClickListener {
                 val slider = Slider(this@LoginActivity).apply {
-                    value = (webView.settings.textZoom.toFloat() / 100)
+                    value = ((activeWebView?.settings?.textZoom ?: 100).toFloat() / 100)
                 }
                 this@LoginActivity.getAlertDialogBuilder()
                     .setTitle(getString(R.string.text_size))
@@ -709,7 +777,7 @@ class LoginActivity : AppCompatActivity() {
                         setPadding(padding, 0, padding, 0)
                     })
                     .setPositiveButton(getString(android.R.string.ok)) { _, _ ->
-                        webView.settings.textZoom = (slider.value * 100).roundToInt()
+                        activeWebView?.settings?.textZoom = (slider.value * 100).roundToInt()
                     }
                     .setNegativeButton(getString(android.R.string.cancel), null)
                     .show()
@@ -778,7 +846,7 @@ class LoginActivity : AppCompatActivity() {
                                 addCategory(Intent.CATEGORY_BROWSABLE)
                             }
                             startActivity(intent)
-                            webView.reload()
+                            activeWebView?.reload()
                         } catch (e: ActivityNotFoundException) {
                             com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(this@LoginActivity, R.string.no_browser_found, Toast.LENGTH_LONG).show()
                         }
@@ -796,7 +864,7 @@ class LoginActivity : AppCompatActivity() {
                 val token = matcher.group(1)
                 if (!token.isNullOrBlank()) {
                     checkUrl = false
-                    webView.visibility = View.GONE
+                    activeWebView?.visibility = View.GONE
                     textZoom.visibility = View.GONE
                     havingTrouble.visibility = View.GONE
                     progressBar.visibility = View.VISIBLE
@@ -806,12 +874,13 @@ class LoginActivity : AppCompatActivity() {
                             if (valid) {
                                 helixToken = token
                             }
-                            webView.visibility = View.VISIBLE
+                            activeWebView?.visibility = View.VISIBLE
                             textZoom.visibility = if (isTv) View.GONE else View.VISIBLE
                             havingTrouble.visibility = if (isTv) View.GONE else View.VISIBLE
                             progressBar.visibility = View.GONE
                             readHeaders = true
-                            webView.loadUrl("https://www.twitch.tv/login")
+                            val loginUrl = if (webViewSoftwareRetryUsed) "https://m.twitch.tv/login" else "https://www.twitch.tv/login"
+                            activeWebView?.loadUrl(loginUrl)
                         } else {
                             if (valid) {
                                 helixToken = token
@@ -819,7 +888,7 @@ class LoginActivity : AppCompatActivity() {
                             } else {
                                 error()
                                 checkUrl = true
-                                webView.loadUrl(helixAuthUrl)
+                                activeWebView?.loadUrl(helixAuthUrl)
                             }
                         }
                     }
@@ -830,7 +899,7 @@ class LoginActivity : AppCompatActivity() {
 
     private fun setupExternalCodeLogin(networkLibrary: String?, helixClientId: String?, helixAuthUrl: String) {
         with(binding) {
-            webView.visibility = View.INVISIBLE
+            activeWebView?.visibility = View.INVISIBLE
             textZoom.visibility = View.GONE
             havingTrouble.visibility = View.INVISIBLE
             val gqlClientId = prefs().getString(C.GQL_CLIENT_ID2, "kd1unb4b3q4t58fwlpcbzcbnm76a8fp")
@@ -911,7 +980,8 @@ class LoginActivity : AppCompatActivity() {
                                         next.visibility = View.GONE
                                         setupButtons(networkLibrary, helixClientId, helixAuthUrl)
                                         readHeaders = true
-                                        webView.loadUrl("https://www.twitch.tv/login")
+                                        val loginUrl = if (webViewSoftwareRetryUsed) "https://m.twitch.tv/login" else "https://www.twitch.tv/login"
+                                        activeWebView?.loadUrl(loginUrl)
                                     }
                                 }
                             } else if (manual) {
@@ -997,7 +1067,7 @@ class LoginActivity : AppCompatActivity() {
             gqlWebToken = null
             userId = null
             userLogin = null
-            webView.visibility = View.VISIBLE
+            activeWebView?.visibility = View.VISIBLE
             textZoom.visibility = if (isTv) View.GONE else View.VISIBLE
             havingTrouble.visibility = if (isTv) View.GONE else View.VISIBLE
             progressBar.visibility = View.GONE
@@ -1163,8 +1233,9 @@ class LoginActivity : AppCompatActivity() {
         codeJob?.cancel()
         codeJob = null
         if (!webViewRendererDead) {
-            runCatching { binding.webView.loadUrl("about:blank") }
+            runCatching { activeWebView?.loadUrl("about:blank") }
         }
+        activeWebView = null
         super.onDestroy()
     }
 }

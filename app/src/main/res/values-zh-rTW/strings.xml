@@ -1608,5 +1608,21 @@
     <string name="chat_emote_suggestion_bar_summary">輸入文字時在輸入框上方自動顯示相符的表情（無需輸入 \':\'）</string>
     <string name="player_mirror">影片水平鏡像</string>
     <string name="player_mirror_summary">左右翻轉影片畫面，適合鏡像鏡頭直播</string>
-    <string name="login_webview_crashed">此裝置上的登入網頁記憶體不足，正在切換為啟用碼登入。</string>
+    <string name="login_webview_crashed">登入頁面無法在此裝置上保持開啟。正在切換為啟用碼登入。</string>
+    <string name="player_default_vod_quality">預設錄播畫質</string>
+    <string name="player_vod_quality_same_as_live">與直播相同</string>
+    <string name="tv_preview_quality">預覽畫質</string>
+    <string name="tv_preview_quality_360">360p (標準)</string>
+    <string name="tv_preview_quality_160">160p (輕量)</string>
+    <string name="tv_multistream_compat_decoder">解碼器相容模式</string>
+    <string name="tv_multistream_compat_decoder_short">相容</string>
+    <string name="tv_multistream_compat_decoder_summary">修正部分 Android TV 盒子多畫面凍結問題（強制 H.264 並對副畫面使用軟體解碼，上限 480p30/360p30）</string>
+    <string name="tv_multistream_compat_decoder_off">關閉 (標準)</string>
+    <string name="tv_multistream_compat_decoder_on">開啟 (相容)</string>
+    <string name="login_webview_retrying_light">WebView 當機 — 正在以輕量相容模式重試…</string>
+    <string name="player_portrait_fullscreen">直式全螢幕</string>
+    <string name="player_portrait_auto_vertical">直式直播自動全螢幕</string>
+    <string name="player_portrait_auto_vertical_summary">觀看直式 (9:16) 直播時自動全螢幕顯示並將聊天室疊加在底部</string>
+    <string name="tv_prediction_must_accept_tos">Twitch 要求在下注頻道點數前先於 twitch.tv 接受一次預測條款</string>
+    <string name="player_portrait_fullscreen_summary">在直式模式下顯示切換按鈕，以開啟疊加聊天室的直式全螢幕模式</string>
 </resources>

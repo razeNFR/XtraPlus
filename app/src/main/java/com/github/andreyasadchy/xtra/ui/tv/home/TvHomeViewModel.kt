@@ -144,13 +144,78 @@ class TvHomeViewModel(
         }
     }
 
+    private var favoriteDirectStreams: List<Stream> = emptyList()
+    private var directFavoritesJob: Job? = null
+
     private fun computeFavorites(list: List<Stream>?): List<Stream>? {
-        val source = list ?: return null
         val favOrder = TvFavorites.items.value.mapIndexed { idx, fav -> fav.login.lowercase() to idx }.toMap()
         if (favOrder.isEmpty()) return emptyList()
-        return source
-            .filter { s -> s.channelLogin?.lowercase() in favOrder }
+        if (list == null && favoriteDirectStreams.isEmpty()) return null
+        val merged = LinkedHashMap<String, Stream>()
+        list.orEmpty().forEach { s ->
+            val key = s.channelLogin?.lowercase() ?: return@forEach
+            if (key in favOrder) merged[key] = s
+        }
+        favoriteDirectStreams.forEach { s ->
+            val key = s.channelLogin?.lowercase() ?: return@forEach
+            if (key in favOrder && key !in merged) merged[key] = s
+        }
+        return com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.filterStreams(merged.values.toList())
             .sortedBy { s -> favOrder[s.channelLogin?.lowercase()] ?: Int.MAX_VALUE }
+    }
+
+    private suspend fun refreshDirectFavoriteStreams(baseList: List<Stream>?) {
+        val favLogins = TvFavorites.items.value
+            .map { it.login.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (favLogins.isEmpty()) {
+            favoriteDirectStreams = emptyList()
+            favorites.value = emptyList()
+            return
+        }
+        val alreadyHave = baseList.orEmpty()
+            .mapNotNull { it.channelLogin?.lowercase() }
+            .toSet()
+        val missing = favLogins.filter { it !in alreadyHave }
+        if (missing.isEmpty()) {
+            favoriteDirectStreams = emptyList()
+            favorites.value = computeFavorites(baseList ?: followed.value)
+            return
+        }
+        val found = mutableListOf<Stream>()
+        try {
+            val prefs = applicationContext.prefs()
+            val networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP)
+            val headers = TwitchApiHelper.getGQLHeaders(applicationContext)
+            missing.chunked(100).forEach { chunk ->
+                graphQLRepository.loadQueryUsersStream(networkLibrary, headers, logins = chunk)
+                    .data?.users?.forEach { user ->
+                        val login = user?.login ?: return@forEach
+                        val st = user.stream ?: return@forEach
+                        found += Stream(
+                            id = st.id,
+                            channelId = user.id,
+                            channelLogin = login,
+                            channelName = user.displayName ?: login,
+                            channelImageURL = user.profileImageURL,
+                            gameId = st.game?.id,
+                            gameSlug = st.game?.slug,
+                            gameName = st.game?.displayName,
+                            title = st.broadcaster?.broadcastSettings?.title,
+                            thumbnailURL = st.previewImageURL,
+                            createdAt = st.createdAt?.toString(),
+                            viewerCount = st.viewersCount,
+                            tags = st.freeformTags?.mapNotNull { it.name },
+                            language = st.broadcaster?.broadcastSettings?.language,
+                        )
+                    }
+            }
+        } catch (_: Exception) {
+            return
+        }
+        favoriteDirectStreams = found
+        favorites.value = computeFavorites(followed.value ?: baseList ?: emptyList())
     }
 
     private fun sortOfflineChannels(list: List<User>): List<User> {
@@ -210,14 +275,26 @@ class TvHomeViewModel(
         com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.load(applicationContext)
         // a channel added to the favorites or removed: the followed row and favorites row update at once
         viewModelScope.launch {
-            TvFavorites.items.collect {
+            TvFavorites.items.collect { items ->
                 followed.value?.let { list ->
                     val sorted = TvFavorites.sort(list.sortedByDescending { stream -> stream.viewerCount })
                     followed.value = sorted
                     favorites.value = computeFavorites(sorted)
+                } ?: run {
+                    if (favoriteDirectStreams.isNotEmpty() || items.isEmpty()) {
+                        favorites.value = computeFavorites(emptyList())
+                    }
                 }
                 offlineChannels.value?.let { list ->
                     offlineChannels.value = sortOfflineChannels(list)
+                }
+                if (items.isNotEmpty() &&
+                    TvHomeRows.load(applicationContext).any { it.id == TvHomeRows.ROW_FAVORITES && it.enabled }
+                ) {
+                    directFavoritesJob?.cancel()
+                    directFavoritesJob = viewModelScope.launch {
+                        refreshDirectFavoriteStreams(followed.value)
+                    }
                 }
             }
         }
@@ -348,8 +425,19 @@ class TvHomeViewModel(
             }.also { jobs += it }
         } else {
             followed.value = emptyList()
+            favoriteDirectStreams = emptyList()
             favorites.value = emptyList()
             null
+        }
+
+        if (TvHomeRows.ROW_FAVORITES in activeSet) {
+            directFavoritesJob?.cancel()
+            directFavoritesJob = viewModelScope.launch {
+                followedJob?.join()
+                refreshDirectFavoriteStreams(followed.value)
+            }.also { jobs += it }
+        } else {
+            favoriteDirectStreams = emptyList()
         }
 
         if (TvHomeRows.ROW_MULTISTREAMS in activeSet) {

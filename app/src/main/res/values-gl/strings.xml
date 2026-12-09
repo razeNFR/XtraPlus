@@ -1608,5 +1608,21 @@
     <string name="chat_emote_suggestion_bar_summary">Mostra os emotes coincidentes enriba da caixa de texto ao escribir (sen escribir \':\')</string>
     <string name="player_mirror">Espello horizontal</string>
     <string name="player_mirror_summary">Inverte o vídeo horizontalmente (esquerda/dereita) para cámaras invertidas</string>
-    <string name="login_webview_crashed">A páxina de inicio de sesión quedou sen memoria neste dispositivo. Cambiando ao inicio con código de activación.</string>
+    <string name="login_webview_crashed">A páxina de inicio de sesión non puido permanecer aberta neste dispositivo. Cambiando ao inicio con código de activación.</string>
+    <string name="player_default_vod_quality">Calidade predeterminada de VOD</string>
+    <string name="player_vod_quality_same_as_live">Igual ca en directo</string>
+    <string name="tv_preview_quality">Calidade da vista previa</string>
+    <string name="tv_preview_quality_360">360p (Estándar)</string>
+    <string name="tv_preview_quality_160">160p (Lixeira)</string>
+    <string name="tv_multistream_compat_decoder">Modo de compatibilidade de decodificador</string>
+    <string name="tv_multistream_compat_decoder_short">Compat</string>
+    <string name="tv_multistream_compat_decoder_summary">Corrixe vídeos conxelados en multi-stream nalgunhas caixas Android TV (forza H.264 e decodificación por software nos fluxos secundarios, límite 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Desactivado (Estándar)</string>
+    <string name="tv_multistream_compat_decoder_on">Activado (Compatibilidade)</string>
+    <string name="login_webview_retrying_light">WebView fallou — reintentando en modo lixeiro…</string>
+    <string name="player_portrait_fullscreen">Pantalla completa vertical</string>
+    <string name="player_portrait_auto_vertical">Pantalla completa automática en directos verticais</string>
+    <string name="player_portrait_auto_vertical_summary">Enche automaticamente a pantalla en vertical co chat superposto en directos verticais (9:16)</string>
+    <string name="tv_prediction_must_accept_tos">Twitch require aceptar os termos das Predicións unha vez en twitch.tv antes de apostar</string>
+    <string name="player_portrait_fullscreen_summary">Mostrar un botón en modo vertical para cambiar a pantalla completa vertical con chat superposto</string>
 </resources>

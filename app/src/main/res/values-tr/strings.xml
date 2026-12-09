@@ -1609,5 +1609,21 @@
     <string name="chat_emote_suggestion_bar_summary">Yazarken eşleşen ifadeleri giriş kutusunun üstünde gösterir (\':\' gerekmeden)</string>
     <string name="player_mirror">Videoyu yansıt</string>
     <string name="player_mirror_summary">Ters çevrilmiş yayıncı kameraları için videoyu yatay olarak çevirir</string>
-    <string name="login_webview_crashed">Giriş sayfası bu cihazda belleği tüketti. Etkinleştirme kodu ile girişe geçiliyor.</string>
+    <string name="login_webview_crashed">Giriş sayfası bu cihazda açık kalamadı. Aktivasyon koduyla girişe geçiliyor.</string>
+    <string name="player_default_vod_quality">Varsayılan VOD kalitesi</string>
+    <string name="player_vod_quality_same_as_live">Canlı yayınla aynı</string>
+    <string name="tv_preview_quality">Önizleme kalitesi</string>
+    <string name="tv_preview_quality_360">360p (Standart)</string>
+    <string name="tv_preview_quality_160">160p (Hafif)</string>
+    <string name="tv_multistream_compat_decoder">Kod çözücü uyumluluk modu</string>
+    <string name="tv_multistream_compat_decoder_short">Uyum</string>
+    <string name="tv_multistream_compat_decoder_summary">Bazı Android TV kutularında çoklu yayında donmayı giderir (H.264 ve ikincil yayınlarda yazılım çözme, 480p30/360p30 sınırı)</string>
+    <string name="tv_multistream_compat_decoder_off">Kapalı (Standart)</string>
+    <string name="tv_multistream_compat_decoder_on">Açık (Uyumluluk)</string>
+    <string name="login_webview_retrying_light">WebView çöktü — hafif uyumluluk modunda yeniden deneniyor…</string>
+    <string name="player_portrait_fullscreen">Dikey tam ekran</string>
+    <string name="player_portrait_auto_vertical">Dikey yayınlar için otomatik tam ekran</string>
+    <string name="player_portrait_auto_vertical_summary">Dikey (9:16) yayınlarda ekranı otomatik doldurur ve sohbeti alta yerleştirir</string>
+    <string name="tv_prediction_must_accept_tos">Twitch, puan yatırmadan önce twitch.tv üzerinden Tahmin şartlarını bir kez kabul etmenizi ister</string>
+    <string name="player_portrait_fullscreen_summary">Dikey modda sohbetin üstte göründüğü dikey tam ekrana geçmek için bir düğme göster</string>
 </resources>

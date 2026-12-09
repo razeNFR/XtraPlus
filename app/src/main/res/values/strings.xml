@@ -1629,5 +1629,21 @@
     <string name="chat_emote_suggestion_bar_summary">Show matching channel and global emotes above the input box as you type (without needing \':\')</string>
     <string name="player_mirror">Mirror video</string>
     <string name="player_mirror_summary">Flip the video horizontally (left/right) for mirrored streamer cameras</string>
-    <string name="login_webview_crashed">The login web page ran out of memory on this device. Switching to activation code login.</string>
+    <string name="login_webview_crashed">The login web page could not stay open on this device. Switching to activation code login.</string>
+    <string name="player_default_vod_quality">Default VOD quality</string>
+    <string name="player_vod_quality_same_as_live">Same as live</string>
+    <string name="tv_preview_quality">Preview quality</string>
+    <string name="tv_preview_quality_360">360p (Standard)</string>
+    <string name="tv_preview_quality_160">160p (Lightweight)</string>
+    <string name="tv_multistream_compat_decoder">Decoder compatibility mode</string>
+    <string name="tv_multistream_compat_decoder_short">Compat</string>
+    <string name="tv_multistream_compat_decoder_summary">Fixes frozen multi-stream video on some Android TV boxes (forces H.264 and software decode on secondary streams, capped at 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Off (Standard)</string>
+    <string name="tv_multistream_compat_decoder_on">On (Compatibility)</string>
+    <string name="login_webview_retrying_light">WebView crashed — retrying in lightweight compatibility mode…</string>
+    <string name="player_portrait_fullscreen">Vertical fullscreen</string>
+    <string name="player_portrait_auto_vertical">Auto fullscreen for vertical streams</string>
+    <string name="player_portrait_auto_vertical_summary">Automatically fill the screen in portrait mode with overlaid chat when watching a vertical (9:16) stream</string>
+    <string name="tv_prediction_must_accept_tos">Twitch requires accepting Predictions Terms once on twitch.tv before wagering channel points</string>
+    <string name="player_portrait_fullscreen_summary">Show a button in portrait mode to switch to fullscreen vertical video with overlaid chat</string>
 </resources>

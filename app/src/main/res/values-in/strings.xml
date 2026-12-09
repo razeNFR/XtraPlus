@@ -1609,5 +1609,21 @@
     <string name="chat_emote_suggestion_bar_summary">Tampilkan emote yang cocok di atas kotak ketik saat mengetik (tanpa perlu \':\')</string>
     <string name="player_mirror">Cerminkan video</string>
     <string name="player_mirror_summary">Balik video secara horizontal (kiri/kanan) untuk kamera streamer yang terbalik</string>
-    <string name="login_webview_crashed">Halaman login kehabisan memori di perangkat ini. Beralih ke login kode aktivasi.</string>
+    <string name="login_webview_crashed">Halaman masuk tidak dapat tetap terbuka di perangkat ini. Beralih ke masuk dengan kode aktivasi.</string>
+    <string name="player_default_vod_quality">Kualitas VOD default</string>
+    <string name="player_vod_quality_same_as_live">Sama seperti live</string>
+    <string name="tv_preview_quality">Kualitas pratinjau</string>
+    <string name="tv_preview_quality_360">360p (Standar)</string>
+    <string name="tv_preview_quality_160">160p (Ringan)</string>
+    <string name="tv_multistream_compat_decoder">Mode kompatibilitas dekoder</string>
+    <string name="tv_multistream_compat_decoder_short">Kompat</string>
+    <string name="tv_multistream_compat_decoder_summary">Memperbaiki video multi-stream yang membeku di beberapa kotak Android TV (memaksa H.264 dan dekode perangkat lunak di stream sekunder, maks 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Mati (Standar)</string>
+    <string name="tv_multistream_compat_decoder_on">Aktif (Kompatibilitas)</string>
+    <string name="login_webview_retrying_light">WebView berhenti — mencoba lagi dalam mode ringan…</string>
+    <string name="player_portrait_fullscreen">Layar penuh vertikal</string>
+    <string name="player_portrait_auto_vertical">Layar penuh otomatis untuk stream vertikal</string>
+    <string name="player_portrait_auto_vertical_summary">Otomatis memenuhi layar dalam mode potret dengan chat di bagian bawah saat menonton stream vertikal (9:16)</string>
+    <string name="tv_prediction_must_accept_tos">Twitch mengharuskan Anda menyetujui ketentuan Prediksi sekali di twitch.tv sebelum bertaruh poin</string>
+    <string name="player_portrait_fullscreen_summary">Tampilkan tombol di mode potret untuk beralih ke layar penuh vertikal dengan chat di bagian bawah</string>
 </resources>

@@ -1608,5 +1608,21 @@
     <string name="chat_emote_suggestion_bar_summary">入力中に一致するエモートを入力欄の上に表示（\':\' 不要）</string>
     <string name="player_mirror">映像の左右反転</string>
     <string name="player_mirror_summary">反転した配信者カメラ向けに映像を左右ミラー反転します</string>
-    <string name="login_webview_crashed">このデバイスでログインページのメモリが不足しました。アクティベーションコードログインに切り替えます。</string>
+    <string name="login_webview_crashed">この端末ではログインページを維持できませんでした。アクティベーションコードログインに切り替えます。</string>
+    <string name="player_default_vod_quality">VODのデフォルト画質</string>
+    <string name="player_vod_quality_same_as_live">ライブと同じ</string>
+    <string name="tv_preview_quality">プレビュー画質</string>
+    <string name="tv_preview_quality_360">360p (標準)</string>
+    <string name="tv_preview_quality_160">160p (軽量)</string>
+    <string name="tv_multistream_compat_decoder">デコーダー互換モード</string>
+    <string name="tv_multistream_compat_decoder_short">互換</string>
+    <string name="tv_multistream_compat_decoder_summary">一部のAndroid TV端末でのマルチストリーム映像フリーズを解消します（H.264強制＋サブ配信をソフトウェアデコード、480p30/360p30上限）</string>
+    <string name="tv_multistream_compat_decoder_off">オフ (標準)</string>
+    <string name="tv_multistream_compat_decoder_on">オン (互換)</string>
+    <string name="login_webview_retrying_light">WebViewが停止しました — 軽量互換モードで再試行中…</string>
+    <string name="player_portrait_fullscreen">縦フルスクリーン</string>
+    <string name="player_portrait_auto_vertical">縦配信で自動フルスクリーン</string>
+    <string name="player_portrait_auto_vertical_summary">縦長（9:16）配信を視聴する際、自動的に縦全画面＋下部チャットオーバーレイで表示します</string>
+    <string name="tv_prediction_must_accept_tos">ポイントを賭ける前に twitch.tv で予想の利用規約に一度同意する必要があります</string>
+    <string name="player_portrait_fullscreen_summary">縦画面でチャットをオーバーレイ表示する縦フルスクリーン切替ボタンを表示する</string>
 </resources>

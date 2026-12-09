@@ -228,6 +228,17 @@ internal fun FocusCard(
  * Lightweight, zero-blur smoked-glass dark capsule enclosing both the media thumbnail and its text metadata below,
  * ensuring crisp legibility over bright wallpapers with zero extra GPU offscreen layers.
  */
+private val CardCapsuleShape12 = RoundedCornerShape(12.dp)
+private val CardBadgeShape5 = RoundedCornerShape(5.dp)
+private val CardBadgeShape2 = RoundedCornerShape(2.dp)
+private val SeeAllShape14 = RoundedCornerShape(14.dp)
+private val StreamBottomScrimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+    listOf(Color.Transparent, Color(0x80000000))
+)
+private val SeeAllFocusedBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+    listOf(TvColors.focused, Color(0xFFE6E5EE))
+)
+
 @Composable
 internal fun HomeCardCapsule(
     focused: Boolean,
@@ -242,7 +253,7 @@ internal fun HomeCardCapsule(
         defaultColor = Color(0xE013121C),
         defaultFocusedColor = Color(0xEB1A1927),
     )
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = if (cornerRadius == 12.dp) CardCapsuleShape12 else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val borderMod = when {
         focused -> Modifier.border(width = 2.6.dp, color = Color.White, shape = shape)
         hasWallpaper -> Modifier.border(
@@ -294,12 +305,19 @@ internal fun StreamCard(
     val small = width < 230.dp
     val signals = LocalHomeCardSignals.current
     val cardOwner = remember { Any() }
+    val previewTextureRef = remember { arrayOfNulls<TextureView>(1) }
     // only the card that shows the preview recomposes when the preview changes
     val previewing by remember(stream.channelLogin) { derivedStateOf { stream.channelLogin != null && previewLogin() == stream.channelLogin } }
     FocusCard(
         width = width,
         modifier = modifier,
-        onClick = onClick,
+        onClick = {
+            // Capture the live preview frame only when actually opening the stream (never on every D-pad focus change)
+            previewTextureRef[0]?.let { tv ->
+                com.github.andreyasadchy.xtra.ui.tv.TvPreviewFrames.capture(stream.channelLogin, tv)
+            }
+            onClick()
+        },
         onLongClick = onLongClick,
         onFocus = { isFocused ->
             actions.onStreamCardFocus?.invoke(cardOwner, stream, isFocused)
@@ -346,12 +364,17 @@ internal fun StreamCard(
                                 isFocusable = false
                                 isFocusableInTouchMode = false
                                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                previewTextureRef[0] = this
                             }
                         },
-                        update = { player.setVideoTextureView(it) },
+                        update = {
+                            previewTextureRef[0] = it
+                            player.setVideoTextureView(it)
+                        },
                         onRelease = {
-                            // the last picture of the preview, shown while the stream opens
-                            com.github.andreyasadchy.xtra.ui.tv.TvPreviewFrames.capture(stream.channelLogin, it)
+                            if (previewTextureRef[0] === it) {
+                                previewTextureRef[0] = null
+                            }
                             runCatching { player.clearVideoTextureView(it) }
                         },
                         modifier = Modifier
@@ -369,7 +392,7 @@ internal fun StreamCard(
                 ) {
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(5.dp))
+                            .clip(CardBadgeShape5)
                             .background(Color(0xFFE91916))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -392,7 +415,7 @@ internal fun StreamCard(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(36.dp)
-                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0x80000000))))
+                        .background(StreamBottomScrimBrush)
                 )
                 // viewer count with eye icon at the bottom left (matching mobile cards)
                 stream.viewerCount?.let { count ->
@@ -400,7 +423,7 @@ internal fun StreamCard(
                         Modifier
                             .align(Alignment.BottomStart)
                             .padding(8.dp)
-                            .clip(RoundedCornerShape(5.dp))
+                            .clip(CardBadgeShape5)
                             .background(Color(0xB3000000))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -421,7 +444,7 @@ internal fun StreamCard(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(8.dp)
-                            .clip(RoundedCornerShape(5.dp))
+                            .clip(CardBadgeShape5)
                             .background(Color(0xB3000000))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
@@ -435,7 +458,7 @@ internal fun StreamCard(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .padding(8.dp)
-                                .clip(RoundedCornerShape(5.dp))
+                                .clip(CardBadgeShape5)
                                 .background(Color(0xBC000000))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
@@ -445,8 +468,8 @@ internal fun StreamCard(
                                 Box(
                                     modifier = Modifier
                                         .size(width = flagW, height = flagH)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .border(0.5.dp, Color(0x38FFFFFF), RoundedCornerShape(2.dp)),
+                                        .clip(CardBadgeShape2)
+                                        .border(0.5.dp, Color(0x38FFFFFF), CardBadgeShape2),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     when (flagSpec) {
@@ -633,7 +656,7 @@ internal fun ResumeRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { _, item -> item.id }) { index, item ->
+                itemsIndexed(row.items, key = { _, item -> item.id }, contentType = { _, _ -> "resume" }) { index, item ->
                     ResumeCard(
                         width = cardWidth,
                         item = item,
@@ -681,7 +704,7 @@ internal fun VideoRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { index, item -> item.id ?: "video$index" }) { index, item ->
+                itemsIndexed(row.items, key = { index, item -> item.id ?: "video$index" }, contentType = { _, _ -> "video" }) { index, item ->
                     val itemKey = item.id ?: "video$index"
                     FollowedVideoCard(
                         width = cardWidth,
@@ -693,7 +716,7 @@ internal fun VideoRow(
                     )
                 }
                 if (row.seeAllId != 0 || row.onSeeAll != null) {
-                    item(key = "seeAll") {
+                    item(key = "seeAll", contentType = "see_all") {
                         val seeAllIndex = row.items.size
                         val metaExtra = if (cardWidth < 230.dp) 58.dp else 66.dp
                         SeeAllCard(width = 124.dp, height = cardWidth * (9f / 16f) + metaExtra, modifier = cardModifier(seeAllIndex, "seeAll")) {
@@ -1166,7 +1189,7 @@ internal fun ClipRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { index, item -> item.id ?: "clip$index" }) { index, clip ->
+                itemsIndexed(row.items, key = { index, item -> item.id ?: "clip$index" }, contentType = { _, _ -> "clip" }) { index, clip ->
                     val itemKey = clip.id ?: "clip$index"
                     ClipCard(
                         width = cardWidth,
@@ -1359,18 +1382,18 @@ internal fun SeeAllCard(width: Dp, height: Dp, modifier: Modifier = Modifier, on
     val hasWallpaper = com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.isActiveReactive(context)
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
-    val shape = RoundedCornerShape(14.dp)
-    FocusCard(width = width, modifier = modifier, onClick = onClick) { focused ->
-        val cardBrush = if (focused) {
-            androidx.compose.ui.graphics.Brush.verticalGradient(
-                listOf(TvColors.focused, Color(0xFFE6E5EE)),
-            )
-        } else if (hasWallpaper) {
-            val baseSurface = com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.cardSurfaceColor(
-                context = context,
-                focused = false,
-                defaultColor = Color(0xE613121B),
-            )
+    val shape = SeeAllShape14
+    val baseSurface = if (hasWallpaper) {
+        com.github.andreyasadchy.xtra.ui.tv.TvWallpaper.cardSurfaceColor(
+            context = context,
+            focused = false,
+            defaultColor = Color(0xE613121B),
+        )
+    } else {
+        Color(0xE613121B)
+    }
+    val unfocusedBrush = remember(hasWallpaper, accent, baseSurface) {
+        if (hasWallpaper) {
             androidx.compose.ui.graphics.Brush.verticalGradient(
                 listOf(
                     androidx.compose.ui.graphics.lerp(baseSurface, accent.copy(alpha = baseSurface.alpha), 0.16f),
@@ -1385,6 +1408,9 @@ internal fun SeeAllCard(width: Dp, height: Dp, modifier: Modifier = Modifier, on
                 ),
             )
         }
+    }
+    FocusCard(width = width, modifier = modifier, onClick = onClick) { focused ->
+        val cardBrush = if (focused) SeeAllFocusedBrush else unfocusedBrush
         val borderColor = if (focused) Color.White else androidx.compose.ui.graphics.lerp(Color(0x2BFFFFFF), accent, 0.30f)
         Box(
             Modifier

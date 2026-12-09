@@ -52,6 +52,7 @@ class XtraApp : Application(), SingletonImageLoader.Factory {
         com.github.andreyasadchy.xtra.ui.tv.TvBlacklist.load(this)
         if (com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(this)) {
             com.github.andreyasadchy.xtra.ui.tv.TvLauncherSyncWorker.schedule(this)
+            registerTvAppLeaveGuard()
         }
         if (BuildConfig.DEBUG) {
             // debug builds: the error of a crash is kept, the app shows it when it starts again (no logcat needed)
@@ -70,6 +71,44 @@ class XtraApp : Application(), SingletonImageLoader.Factory {
             val conscrypt = Conscrypt.newProvider()
             Security.insertProviderAt(conscrypt, 1)
         }
+    }
+
+    /**
+     * Global TV background-audio guard (zero polling, event-driven):
+     * Whenever the last started Activity of the app goes to background (not a config change) and the user
+     * configured "Keep sound on leave = Never", ensure ExoPlayerService/MediaPlayerService and previews are
+     * stopped even if the user pressed Home from Settings/Login or with "Don't keep activities" enabled.
+     */
+    private fun registerTvAppLeaveGuard() {
+        var startedActivities = 0
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: android.app.Activity) {
+                startedActivities++
+            }
+
+            override fun onActivityStopped(activity: android.app.Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                if (startedActivities == 0 && !activity.isChangingConfigurations) {
+                    com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.releaseAll()
+                    val keepSoundMode = prefs().getString(C.TV_KEEP_SOUND_ON_LEAVE, "never") ?: "never"
+                    if (keepSoundMode == "never") {
+                        com.github.andreyasadchy.xtra.ui.player.ExoPlayerService.stopActivePlaybackFromAppLeave(this@XtraApp)
+                        if (prefs().getString(C.PLAYER, "0") == "1") {
+                            runCatching {
+                                stopService(android.content.Intent(this@XtraApp, com.github.andreyasadchy.xtra.ui.player.MediaPlayerService::class.java))
+                            }
+                        }
+                        com.github.andreyasadchy.xtra.ui.tv.TvPlaybackState.update(null, emptyList())
+                    }
+                }
+            }
+
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+        })
     }
 
     @OptIn(ExperimentalCoilApi::class)

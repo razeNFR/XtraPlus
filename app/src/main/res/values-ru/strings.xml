@@ -1608,5 +1608,21 @@
     <string name="chat_emote_suggestion_bar_summary">Показывать подходящие смайлы над полем ввода при наборе текста (без \':\')</string>
     <string name="player_mirror">Отразить видео горизонтально</string>
     <string name="player_mirror_summary">Отзеркалить видео по горизонтали (лево/право) для перевёрнутых веб-камер</string>
-    <string name="login_webview_crashed">На странице входа закончилась память на этом устройстве. Переход к входу по коду активации.</string>
+    <string name="login_webview_crashed">Страница входа не смогла остаться открытой на этом устройстве. Переход ко входу по коду активации.</string>
+    <string name="player_default_vod_quality">Качество VOD по умолчанию</string>
+    <string name="player_vod_quality_same_as_live">Как в эфире</string>
+    <string name="tv_preview_quality">Качество предпросмотра</string>
+    <string name="tv_preview_quality_360">360p (Стандарт)</string>
+    <string name="tv_preview_quality_160">160p (Лёгкое)</string>
+    <string name="tv_multistream_compat_decoder">Режим совместимости декодера</string>
+    <string name="tv_multistream_compat_decoder_short">Совм.</string>
+    <string name="tv_multistream_compat_decoder_summary">Исправляет зависание видео в мультистриме на некоторых Android TV приставках (H.264 и программное декодирование доп. потоков, до 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Выкл. (Стандарт)</string>
+    <string name="tv_multistream_compat_decoder_on">Вкл. (Совместимость)</string>
+    <string name="login_webview_retrying_light">Сбой WebView — повтор в облегчённом режиме…</string>
+    <string name="player_portrait_fullscreen">Вертикальный полный экран</string>
+    <string name="player_portrait_auto_vertical">Авто-полный экран для вертикальных стримов</string>
+    <string name="player_portrait_auto_vertical_summary">Автоматически разворачивать вертикальные (9:16) стримы на весь экран с чатом поверх видео</string>
+    <string name="tv_prediction_must_accept_tos">Twitch требует один раз принять условия Прогнозов на twitch.tv перед ставкой</string>
+    <string name="player_portrait_fullscreen_summary">Показывать кнопку в портретном режиме для переключения в вертикальный полноэкранный режим с чатом поверх видео</string>
 </resources>

@@ -1608,5 +1608,21 @@
     <string name="chat_emote_suggestion_bar_summary">输入文字时在输入框上方自动显示匹配的表情（无需输入 \':\'）</string>
     <string name="player_mirror">视频水平镜像</string>
     <string name="player_mirror_summary">左右翻转视频画面，适合镜像摄像头直播</string>
-    <string name="login_webview_crashed">此设备上的登录网页内存不足，正在切换为激活码登录。</string>
+    <string name="login_webview_crashed">登录页面无法在此设备上保持打开。正在切换到激活码登录。</string>
+    <string name="player_default_vod_quality">默认录播画质</string>
+    <string name="player_vod_quality_same_as_live">与直播相同</string>
+    <string name="tv_preview_quality">预览画质</string>
+    <string name="tv_preview_quality_360">360p (标准)</string>
+    <string name="tv_preview_quality_160">160p (轻量)</string>
+    <string name="tv_multistream_compat_decoder">解码器兼容模式</string>
+    <string name="tv_multistream_compat_decoder_short">兼容</string>
+    <string name="tv_multistream_compat_decoder_summary">修复部分 Android TV 盒子多画面卡死问题（强制 H.264 并对副画面使用软件解码，上限 480p30/360p30）</string>
+    <string name="tv_multistream_compat_decoder_off">关闭 (标准)</string>
+    <string name="tv_multistream_compat_decoder_on">开启 (兼容)</string>
+    <string name="login_webview_retrying_light">WebView 崩溃 — 正在以轻量兼容模式重试…</string>
+    <string name="player_portrait_fullscreen">竖屏全屏</string>
+    <string name="player_portrait_auto_vertical">竖屏直播自动全屏</string>
+    <string name="player_portrait_auto_vertical_summary">观看竖屏 (9:16) 直播时自动全屏显示并将聊天室叠加在底部</string>
+    <string name="tv_prediction_must_accept_tos">Twitch 要求在下注频道点数前先在 twitch.tv 上接受一次竞猜条款</string>
+    <string name="player_portrait_fullscreen_summary">在竖屏模式下显示切换按钮，以开启叠加聊天室的竖屏全屏模式</string>
 </resources>

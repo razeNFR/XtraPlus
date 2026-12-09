@@ -1260,11 +1260,15 @@ internal object MobilePlayerSheets {
                                             ).show()
                                         } else {
                                             val isCodeErr = TwitchApiHelper.isTvCodeLoginError(context, res.errorCode)
+                                            val isTosErr = res.errorCode.equals("MUST_ACCEPT_TOS", ignoreCase = true)
                                             TvToast.makeText(
                                                 context,
-                                                if (isCodeErr) context.getString(R.string.tv_code_login_required_toast)
-                                                else context.getString(R.string.tv_prediction_bet_failed, res.errorCode ?: "ERROR"),
-                                                if (isCodeErr) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                                                when {
+                                                    isCodeErr -> context.getString(R.string.tv_code_login_required_toast)
+                                                    isTosErr -> context.getString(R.string.tv_prediction_must_accept_tos)
+                                                    else -> context.getString(R.string.tv_prediction_bet_failed, res.errorCode ?: "ERROR")
+                                                },
+                                                if (isCodeErr || isTosErr) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
                                             ).show()
                                         }
                                     }
