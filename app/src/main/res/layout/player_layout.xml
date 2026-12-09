@@ -469,6 +469,16 @@
             tools:visibility="visible" />
 
         <ImageButton
+            android:id="@+id/portraitFullscreen"
+            android:layout_width="@dimen/player_button_size"
+            android:layout_height="@dimen/player_button_size"
+            android:background="@drawable/player_control_background"
+            android:contentDescription="@string/player_portrait_fullscreen"
+            android:src="@drawable/mobile_ic_portrait_fullscreen"
+            android:visibility="gone"
+            app:tint="@android:color/white" />
+
+        <ImageButton
             android:id="@+id/fullscreen"
             android:layout_width="@dimen/player_button_size"
             android:layout_height="@dimen/player_button_size"

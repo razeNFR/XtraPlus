@@ -1608,5 +1608,20 @@
     <string name="chat_emote_suggestion_bar_summary">Passende Kanal- und globale Emotes beim Tippen über dem Eingabefeld anzeigen (ohne \':\')</string>
     <string name="player_mirror">Video spiegeln</string>
     <string name="player_mirror_summary">Video horizontal spiegeln (links/rechts) für gespiegelte Streamer-Kameras</string>
-    <string name="login_webview_crashed">Die Anmeldeseite hatte auf diesem Gerät zu wenig Speicher. Wechsel zur Anmeldung per Aktivierungscode.</string>
+    <string name="login_webview_crashed">Die Anmeldeseite konnte auf diesem Gerät nicht geöffnet bleiben. Wechsel zur Code-Anmeldung.</string>
+    <string name="player_default_vod_quality">Standard-VOD-Qualität</string>
+    <string name="player_vod_quality_same_as_live">Wie Live</string>
+    <string name="tv_preview_quality">Vorschau-Qualität</string>
+    <string name="tv_preview_quality_360">360p (Standard)</string>
+    <string name="tv_preview_quality_160">160p (Leicht)</string>
+    <string name="tv_multistream_compat_decoder">Decoder-Kompatibilitätsmodus</string>
+    <string name="tv_multistream_compat_decoder_short">Kompat</string>
+    <string name="tv_multistream_compat_decoder_summary">Behebt eingefrorene Multi-Stream-Videos auf manchen Android-TV-Boxen (erzwingt H.264 und Software-Decodierung für Nebenstreams, begrenzt auf 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Aus (Standard)</string>
+    <string name="tv_multistream_compat_decoder_on">An (Kompatibilität)</string>
+    <string name="login_webview_retrying_light">WebView abgestürzt — erneuter Versuch im Leichtmodus…</string>
+    <string name="player_portrait_fullscreen">Vertikaler Vollbildmodus</string>
+    <string name="player_portrait_auto_vertical">Auto-Vollbild für vertikale Streams</string>
+    <string name="player_portrait_auto_vertical_summary">Füllt im Hochformat bei vertikalen (9:16) Streams automatisch den Bildschirm mit eingeblendetem Chat</string>
+    <string name="tv_prediction_must_accept_tos">Twitch erfordert das einmalige Akzeptieren der Vorhersage-Bedingungen auf twitch.tv vor dem Wetten</string>
 </resources>

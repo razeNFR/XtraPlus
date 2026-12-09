@@ -1608,5 +1608,20 @@
     <string name="chat_emote_suggestion_bar_summary">Affiche les emotes correspondantes au-dessus du champ texte pendant la frappe (sans taper \':\')</string>
     <string name="player_mirror">Miroir horizontal</string>
     <string name="player_mirror_summary">Inverse la vidéo gauche/droite pour les caméras de streameurs inversées</string>
-    <string name="login_webview_crashed">La page de connexion a manqué de mémoire sur cet appareil. Passage à la connexion par code d\'activation.</string>
+    <string name="login_webview_crashed">La page de connexion n\'a pas pu rester ouverte sur cet appareil. Passage à la connexion par code d\'activation.</string>
+    <string name="player_default_vod_quality">Qualité VOD par défaut</string>
+    <string name="player_vod_quality_same_as_live">Identique au live</string>
+    <string name="tv_preview_quality">Qualité des aperçus</string>
+    <string name="tv_preview_quality_360">360p (Standard)</string>
+    <string name="tv_preview_quality_160">160p (Léger)</string>
+    <string name="tv_multistream_compat_decoder">Mode compatibilité décodeur</string>
+    <string name="tv_multistream_compat_decoder_short">Compat</string>
+    <string name="tv_multistream_compat_decoder_summary">Corrige les vidéos figées en multi-stream sur certaines box Android TV (force H.264 et décodage logiciel sur les flux secondaires, limité à 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Désactivé (Standard)</string>
+    <string name="tv_multistream_compat_decoder_on">Activé (Compatibilité)</string>
+    <string name="login_webview_retrying_light">La page Web a planté — nouvelle tentative en mode léger…</string>
+    <string name="player_portrait_fullscreen">Plein écran vertical</string>
+    <string name="player_portrait_auto_vertical">Plein écran auto pour les lives verticaux</string>
+    <string name="player_portrait_auto_vertical_summary">Remplit automatiquement l\'écran en mode portrait avec le chat superposé pour les lives verticaux (9:16)</string>
+    <string name="tv_prediction_must_accept_tos">Twitch demande d\'accepter les conditions des Prédictions une fois sur twitch.tv avant de parier</string>
 </resources>

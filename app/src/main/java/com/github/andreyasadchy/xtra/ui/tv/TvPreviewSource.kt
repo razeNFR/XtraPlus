@@ -94,13 +94,21 @@ object TvPreviewSource {
         (context.prefs().getString(C.TV_PREVIEW_DELAY, "250")?.toLongOrNull() ?: START_DELAY)
             .coerceIn(250L, 10_000L)
 
+    fun previewMaxSize(context: Context): Pair<Int, Int> {
+        return when (context.prefs().getString(C.TV_PREVIEW_QUALITY, "360")) {
+            "160" -> 284 to 160
+            else -> 640 to 360
+        }
+    }
+
     /**
-     * Player of the previews: 360p with a 250 ms startup buffer, chunkless HLS preparation, and warm
-     * OkHttp connection reuse for fast first frame rendering.
+     * Player of the previews: 360p (or 160p on low-end TV boxes) with a 250 ms startup buffer, chunkless HLS
+     * preparation, and warm OkHttp connection reuse for fast first frame rendering.
      */
     @OptIn(UnstableApi::class)
     fun createPlayer(context: Context): ExoPlayer {
         val wantSound = hasSound(context)
+        val (maxWidth, maxHeight) = previewMaxSize(context)
         val app = context.applicationContext as XtraApp
         val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context).setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
@@ -122,7 +130,7 @@ object TvPreviewSource {
                 it.volume = if (wantSound) 1f else 0f
                 it.repeatMode = Player.REPEAT_MODE_OFF
                 it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
-                    .setMaxVideoSize(640, 360)
+                    .setMaxVideoSize(maxWidth, maxHeight)
                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, !wantSound)
                     .build()
             }

@@ -327,6 +327,7 @@ class ExoPlayerService : BasePlaybackService() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         xtraModule = (application as XtraApp).xtraModule
         // statistics of the home: time watched, by streamer
         lifecycleScope.launch {
@@ -2613,12 +2614,7 @@ class ExoPlayerService : BasePlaybackService() {
                             }
                         }
                     }
-                    val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                    val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-                    val cellular = networkCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-                    if ((!cellular && prefs().getString(C.PLAYER_DEFAULT_QUALITY, "saved") == "saved") || (cellular && prefs().getString(C.PLAYER_DEFAULT_CELLULAR_QUALITY, "saved") == "saved")) {
-                        prefs().edit { putString(C.PLAYER_QUALITY, quality.name) }
-                    }
+                    persistSelectedQuality(quality.name)
                 }
             }
         }
@@ -5939,6 +5935,9 @@ class ExoPlayerService : BasePlaybackService() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         super.onDestroy()
         releaseNow()
     }
@@ -5956,6 +5955,27 @@ class ExoPlayerService : BasePlaybackService() {
     }
 
     companion object {
+        @Volatile
+        internal var activeInstance: ExoPlayerService? = null
+
+        /**
+         * Synchronously releases and stops any running ExoPlayerService instance when the TV app leaves
+         * the foreground with "Keep sound on leave = Never".
+         */
+        fun stopActivePlaybackFromAppLeave(context: android.content.Context) {
+            val instance = activeInstance
+            if (instance != null) {
+                runCatching {
+                    instance.savePosition()
+                    instance.releaseNow()
+                    instance.stopSelf()
+                }
+            }
+            runCatching {
+                context.stopService(Intent(context, ExoPlayerService::class.java))
+            }
+        }
+
         internal data class AdDateRangeWindow(val startUs: Long, val endUs: Long?)
 
         private val KNOWN_AD_BRANDS = setOf(

@@ -104,6 +104,7 @@ import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.ui.tv.TvColors
 
+@androidx.compose.runtime.Stable
 class TvHomeActions(
     val openStream: (Stream, List<Stream>) -> Unit,
     /** OK held down on a stream card: its actions (channel, videos, category, follow). */
@@ -178,6 +179,7 @@ class TvHomeActions(
     val compactRail: Boolean get() = compactRailProvider()
 }
 
+@androidx.compose.runtime.Stable
 class TvHomeRow<T>(
     val title: String,
     val items: List<T>,
@@ -202,6 +204,7 @@ sealed class TvHomeSection(val key: String) {
 
 internal class HomeRowInfo(val rowIndex: Int, val key: String, val itemKeys: List<String>)
 
+@androidx.compose.runtime.Stable
 internal class HomeCardSignals(
     val isFavorite: (String?) -> Boolean = { false },
     val playbackBadge: (android.content.Context, String?) -> com.github.andreyasadchy.xtra.ui.tv.TvPlaybackState.Badge? = { _, _ -> null },
@@ -1818,7 +1821,7 @@ private fun StreamRow(
             contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            itemsIndexed(row.items, key = { index, item -> item.channelId ?: index }) { index, stream ->
+            itemsIndexed(row.items, key = { index, item -> item.channelId ?: index }, contentType = { _, _ -> "stream" }) { index, stream ->
                 val itemKey = stream.channelLogin ?: "stream_$index"
                 StreamCard(
                     width = cardWidth,
@@ -1838,7 +1841,7 @@ private fun StreamRow(
                 )
             }
             if (row.seeAllId != 0 || row.onSeeAll != null) {
-                item(key = "seeAll") {
+                item(key = "seeAll", contentType = "see_all") {
                     val seeAllIndex = row.items.size
                     val metaExtra = if (cardWidth < 230.dp) 58.dp else 66.dp
                     SeeAllCard(width = 124.dp, height = cardWidth * (9f / 16f) + metaExtra, modifier = cardModifier(seeAllIndex, "seeAll")) {
@@ -1884,7 +1887,7 @@ private fun MultiStreamRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { _, item -> item.group.id }) { index, item ->
+                itemsIndexed(row.items, key = { _, item -> item.group.id }, contentType = { _, _ -> "multistream" }) { index, item ->
                     val itemKey = item.group.id
                     MultiStreamCard(
                         width = cardWidth,
@@ -2159,7 +2162,7 @@ private fun GameRow(
             contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            itemsIndexed(row.items, key = { index, item -> item.id ?: index }) { index, game ->
+            itemsIndexed(row.items, key = { index, item -> item.id ?: index }, contentType = { _, _ -> "game" }) { index, game ->
                 val itemKey = game.id ?: game.name ?: "game_$index"
                 GameCard(
                     game = game,
@@ -2177,7 +2180,7 @@ private fun GameRow(
                 )
             }
             if (row.seeAllId != 0 || row.onSeeAll != null) {
-                item(key = "seeAll") {
+                item(key = "seeAll", contentType = "see_all") {
                     val seeAllIndex = row.items.size
                     SeeAllCard(width = 116.dp, height = 222.dp, modifier = cardModifier(seeAllIndex, "seeAll")) {
                         onCardSelected(seeAllIndex, "seeAll")
@@ -2232,7 +2235,7 @@ private fun OfflineChannelRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { index, item -> item.id ?: item.login ?: index }) { index, user ->
+                itemsIndexed(row.items, key = { index, item -> item.id ?: item.login ?: index }, contentType = { _, _ -> "offline_channel" }) { index, user ->
                     val itemKey = user.login ?: user.id ?: "offline_$index"
                     OfflineChannelCard(
                         user = user,
@@ -2376,7 +2379,7 @@ private fun RecentChannelRow(
                 contentPadding = PaddingValues(start = startInset + 12.dp, end = endInset + 12.dp, top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                itemsIndexed(row.items, key = { _, item -> item.login.lowercase() }) { index, item ->
+                itemsIndexed(row.items, key = { _, item -> item.login.lowercase() }, contentType = { _, _ -> "recent_channel" }) { index, item ->
                     val itemKey = item.login.lowercase()
                     RecentChannelCard(
                         item = item,

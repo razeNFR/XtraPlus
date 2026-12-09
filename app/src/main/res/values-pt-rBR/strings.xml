@@ -1608,5 +1608,20 @@
     <string name="chat_emote_suggestion_bar_summary">Mostra emotes correspondentes acima da caixa de texto ao digitar (sem precisar de \':\')</string>
     <string name="player_mirror">Espelhar vídeo</string>
     <string name="player_mirror_summary">Inverte o vídeo horizontalmente (esquerda/direita) para câmeras espelhadas</string>
-    <string name="login_webview_crashed">A página de login ficou sem memória neste dispositivo. Alternando para login por código de ativação.</string>
+    <string name="login_webview_crashed">A página de login não conseguiu permanecer aberta neste dispositivo. Alternando para login por código de ativação.</string>
+    <string name="player_default_vod_quality">Qualidade padrão de VOD</string>
+    <string name="player_vod_quality_same_as_live">Igual ao ao vivo</string>
+    <string name="tv_preview_quality">Qualidade da prévia</string>
+    <string name="tv_preview_quality_360">360p (Padrão)</string>
+    <string name="tv_preview_quality_160">160p (Leve)</string>
+    <string name="tv_multistream_compat_decoder">Modo de compatibilidade do decodificador</string>
+    <string name="tv_multistream_compat_decoder_short">Compat</string>
+    <string name="tv_multistream_compat_decoder_summary">Corrige vídeos congelados no multi-stream em algumas TV boxes (força H.264 e decodificação por software nos streams secundários, limite 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Desativado (Padrão)</string>
+    <string name="tv_multistream_compat_decoder_on">Ativado (Compatibilidade)</string>
+    <string name="login_webview_retrying_light">WebView travou — tentando novamente em modo leve…</string>
+    <string name="player_portrait_fullscreen">Tela cheia vertical</string>
+    <string name="player_portrait_auto_vertical">Tela cheia automática para lives verticais</string>
+    <string name="player_portrait_auto_vertical_summary">Preenche automaticamente a tela no modo retrato com o chat sobreposto em lives verticais (9:16)</string>
+    <string name="tv_prediction_must_accept_tos">A Twitch exige aceitar os termos de Previsões uma vez em twitch.tv antes de apostar pontos</string>
 </resources>

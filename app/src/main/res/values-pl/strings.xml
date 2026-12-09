@@ -1608,5 +1608,20 @@
     <string name="chat_emote_suggestion_bar_summary">Pokazuje pasujące emotki nad polem wpisywania podczas pisania (bez wpisywania \':\')</string>
     <string name="player_mirror">Odbicie lustrzane wideo</string>
     <string name="player_mirror_summary">Odwraca obraz w poziomie (lewo/prawo) dla odbitych kamer streamerów</string>
-    <string name="login_webview_crashed">Strona logowania wyczerpała pamięć na tym urządzeniu. Przełączanie na logowanie kodem aktywacyjnym.</string>
+    <string name="login_webview_crashed">Strona logowania nie mogła pozostać otwarta na tym urządzeniu. Przełączanie na logowanie kodem aktywacyjnym.</string>
+    <string name="player_default_vod_quality">Domyślna jakość VOD</string>
+    <string name="player_vod_quality_same_as_live">Taka sama jak na żywo</string>
+    <string name="tv_preview_quality">Jakość podglądu</string>
+    <string name="tv_preview_quality_360">360p (Standard)</string>
+    <string name="tv_preview_quality_160">160p (Lekka)</string>
+    <string name="tv_multistream_compat_decoder">Tryb zgodności dekodera</string>
+    <string name="tv_multistream_compat_decoder_short">Zgodn.</string>
+    <string name="tv_multistream_compat_decoder_summary">Naprawia zamrożone wideo w multi-stream na niektórych przystawkach Android TV (wymusza H.264 i dekodowanie programowe dla dodatkowych strumieni, maks. 480p30/360p30)</string>
+    <string name="tv_multistream_compat_decoder_off">Wył. (Standard)</string>
+    <string name="tv_multistream_compat_decoder_on">Wł. (Zgodność)</string>
+    <string name="login_webview_retrying_light">Błąd WebView — ponawianie w lekkim trybie…</string>
+    <string name="player_portrait_fullscreen">Pionowy pełny ekran</string>
+    <string name="player_portrait_auto_vertical">Auto pełny ekran dla pionowych transmisji</string>
+    <string name="player_portrait_auto_vertical_summary">Automatycznie wypełnia ekran w pionie z czatem na dole dla transmisji pionowych (9:16)</string>
+    <string name="tv_prediction_must_accept_tos">Twitch wymaga jednorazowego zaakceptowania regulaminu Przewidywań na twitch.tv przed obstawianiem</string>
 </resources>

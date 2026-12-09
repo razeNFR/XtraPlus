@@ -286,6 +286,7 @@ class ExoPlayerFragment : PlayerFragment() {
                 if (videoSize != VideoSize.UNKNOWN && activePlayer?.let { it.playbackState != Player.STATE_IDLE } == true) {
                     val aspectRatio = (videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height
                     binding.aspectRatioFrameLayout.setAspectRatio(aspectRatio)
+                    onVideoDimensionsChanged(videoSize.width, videoSize.height)
                 }
             }
 
@@ -475,7 +476,20 @@ class ExoPlayerFragment : PlayerFragment() {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
                 if (view != null) {
                     val binder = service as ExoPlayerService.ServiceBinder
-                    playbackService = binder.getService()
+                    val boundService = binder.getService()
+                    val mainActivity = activity as? MainActivity
+                    if (isTv &&
+                        !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                        mainActivity?.isOpeningOwnScreen != true &&
+                        !keepsPlayingWhenAppLeft()
+                    ) {
+                        boundService.releaseNow()
+                        boundService.stopSelf()
+                        runCatching { requireActivity().unbindService(this) }
+                        serviceConnection = null
+                        return
+                    }
+                    playbackService = boundService
                     playbackService?.serviceListener = serviceListener
                     playerListener = listener
                     serviceListener.setPlayerSurface(playbackService?.isSwapping == true)

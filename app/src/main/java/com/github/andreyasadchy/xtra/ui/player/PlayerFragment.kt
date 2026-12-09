@@ -126,6 +126,12 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     protected var started = false
 
     private var isPortrait = false
+    /** Mobile only: vertical fullscreen portrait mode (full-height video + bottom overlaid chat). */
+    private var isPortraitFullscreen = false
+    private var portraitFullscreenUserOverride: Boolean? = null
+    private var lastVideoWidth = 0
+    private var lastVideoHeight = 0
+    private var savedChatDefaultBackground: android.graphics.drawable.Drawable? = null
     // read from the app, not from the screen: the activity asks a new player screen (a switch) before it is attached
     protected val isTv by lazy { com.github.andreyasadchy.xtra.XtraApp.INSTANCE.resources.getBoolean(R.bool.isTv) }
     /** Controls stay longer on TV, moving between them with a remote takes more time than tapping. */
@@ -2051,6 +2057,94 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         showTvPlayerOsd(getString(R.string.tv_player_restarted), R.drawable.tv_ic_refresh)
     }
 
+    /** Mobile only: auto-enters vertical fullscreen portrait mode when a stream reports portrait dimensions (9:16). */
+    protected open fun onVideoDimensionsChanged(width: Int, height: Int) {
+        lastVideoWidth = width
+        lastVideoHeight = height
+        if (_binding == null || isTv) return
+        val want = shouldAutoEnablePortraitFullscreen(
+            isTv = isTv,
+            isPortrait = isPortrait,
+            isMaximized = isMaximized,
+            isCastActive = binding.castOverlay.isVisible,
+            autoSettingEnabled = requireContext().prefs().getBoolean(C.PLAYER_PORTRAIT_AUTO_VERTICAL, true),
+            userOverride = portraitFullscreenUserOverride,
+            videoWidth = width,
+            videoHeight = height,
+        )
+        if (want != isPortraitFullscreen) {
+            applyPortraitFullscreenMode(want)
+        }
+    }
+
+    /**
+     * Mobile only: toggles vertical fullscreen portrait mode (full-height video with chat overlaid over a bottom
+     * gradient scrim) vs standard split portrait (16:9 video on top, chat below). Zero impact on Android TV.
+     */
+    private fun applyPortraitFullscreenMode(enabled: Boolean) {
+        val b = _binding ?: return
+        val actual = enabled && !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible
+        isPortraitFullscreen = actual
+        with(b) {
+            if (actual) {
+                if (savedChatDefaultBackground == null) {
+                    savedChatDefaultBackground = chatLayout.background
+                }
+                playerLayout.isPortrait = false
+                chatLayout.isPortrait = false
+                chatLayout.portraitOverlayFraction = 0.42f
+                chatLayout.setBackgroundResource(R.drawable.mobile_portrait_chat_scrim)
+                playerLayout.updateLayoutParams<FrameLayout.LayoutParams> {
+                    width = ViewGroup.LayoutParams.MATCH_PARENT
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
+                    marginEnd = 0
+                }
+                chatLayout.updateLayoutParams<FrameLayout.LayoutParams> {
+                    width = ViewGroup.LayoutParams.MATCH_PARENT
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
+                    gravity = Gravity.BOTTOM
+                }
+                aspectRatioFrameLayout.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                val chatDisabled = requireContext().prefs().getBoolean(C.CHAT_DISABLE, false)
+                chatLayout.visibility = if (isChatOpen && !chatDisabled) View.VISIBLE else View.GONE
+                with(playerControls) {
+                    portraitFullscreen?.setImageResource(R.drawable.mobile_ic_portrait_split)
+                    if (requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true) && !chatDisabled) {
+                        toggleChat.visibility = View.VISIBLE
+                        if (isChatOpen) {
+                            toggleChat.setImageResource(R.drawable.baseline_speaker_notes_off_black_24)
+                            toggleChat.setOnClickListener {
+                                showController(force = true)
+                                hideChat()
+                            }
+                        } else {
+                            toggleChat.setImageResource(R.drawable.baseline_speaker_notes_black_24)
+                            toggleChat.setOnClickListener {
+                                showController(force = true)
+                                showChat()
+                            }
+                        }
+                    }
+                }
+            } else {
+                chatLayout.portraitOverlayFraction = 0f
+                savedChatDefaultBackground?.let { chatLayout.background = it }
+                if (isPortrait) {
+                    playerLayout.isPortrait = true
+                    chatLayout.isPortrait = true
+                    aspectRatioFrameLayout.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    chatLayout.visibility = if (isMaximized) View.VISIBLE else View.GONE
+                    with(playerControls) {
+                        portraitFullscreen?.setImageResource(R.drawable.mobile_ic_portrait_fullscreen)
+                        toggleChat.visibility = View.GONE
+                    }
+                }
+            }
+            playerLayout.requestLayout()
+            chatLayout.requestLayout()
+        }
+    }
+
     private fun initLayout() {
         with(binding) {
             if (isPortrait) {
@@ -2091,6 +2185,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 aspectRatioFrameLayout.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 playerLayout.isPortrait = true
                 chatLayout.isPortrait = true
+                chatLayout.portraitOverlayFraction = 0f
+                savedChatDefaultBackground?.let { chatLayout.background = it }
                 with(playerControls) {
                     if (requireContext().prefs().getBoolean(C.PLAYER_FULLSCREEN, true) && !isTv) {
                         fullscreen.visibility = View.VISIBLE
@@ -2100,10 +2196,43 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                             requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         }
                     }
+                    portraitFullscreen?.let { btn ->
+                        if (!isTv && isMaximized && !castOverlay.isVisible) {
+                            btn.visibility = View.VISIBLE
+                            btn.setImageResource(R.drawable.mobile_ic_portrait_fullscreen)
+                            btn.setOnClickListener {
+                                showController(force = true)
+                                val next = !isPortraitFullscreen
+                                portraitFullscreenUserOverride = next
+                                applyPortraitFullscreenMode(next)
+                            }
+                        } else {
+                            btn.visibility = View.GONE
+                        }
+                    }
                     aspectRatio.visibility = View.GONE
                     toggleChat.visibility = View.GONE
                 }
+                val wantPortraitFs = shouldAutoEnablePortraitFullscreen(
+                    isTv = isTv,
+                    isPortrait = true,
+                    isMaximized = isMaximized,
+                    isCastActive = castOverlay.isVisible,
+                    autoSettingEnabled = requireContext().prefs().getBoolean(C.PLAYER_PORTRAIT_AUTO_VERTICAL, true),
+                    userOverride = portraitFullscreenUserOverride,
+                    videoWidth = lastVideoWidth,
+                    videoHeight = lastVideoHeight,
+                )
+                if (wantPortraitFs) {
+                    applyPortraitFullscreenMode(true)
+                } else {
+                    isPortraitFullscreen = false
+                }
             } else {
+                isPortraitFullscreen = false
+                chatLayout.portraitOverlayFraction = 0f
+                savedChatDefaultBackground?.let { chatLayout.background = it }
+                playerControls.portraitFullscreen?.visibility = View.GONE
                 requireActivity().window.decorView.setOnSystemUiVisibilityChangeListener {
                     if (!isKeyboardShown && isMaximized && activity != null) {
                         hideStatusBar()
@@ -2551,6 +2680,16 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             if (isTv) {
                 applyTvChatLayout()
                 chatLayout.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                chatLayout.visibility = View.VISIBLE
+                chatFragment?.onChatShown()
+                return
+            }
+            if (isPortrait && isPortraitFullscreen) {
+                chatLayout.updateLayoutParams<FrameLayout.LayoutParams> {
+                    width = ViewGroup.LayoutParams.MATCH_PARENT
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
+                    gravity = Gravity.BOTTOM
+                }
                 chatLayout.visibility = View.VISIBLE
                 chatFragment?.onChatShown()
                 return
@@ -8103,6 +8242,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         if (casting) {
             resetVideoZoom(animate = false)
             applyVideoMirror(false)
+            applyPortraitFullscreenMode(false)
             b.castOverlay.visibility = View.VISIBLE
             b.castOverlayText.isVisible = !b.playerControls.root.isVisible
             updateCastOverlay()
@@ -8138,7 +8278,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         val live = playbackService?.type == BasePlaybackService.STREAM
         with(b.playerControls) {
             listOfNotNull(
-                quality, aspectRatio, mirrorVideo, statsForNerds, audioOnly, subtitles, audioCompressor, restart, seekLive, tvGoLive,
+                quality, aspectRatio, portraitFullscreen, mirrorVideo, statsForNerds, audioOnly, subtitles, audioCompressor, restart, seekLive, tvGoLive,
                 tvProxy, volume, speed.takeIf { live }, rewind.takeIf { live }, fastForward.takeIf { live },
             ).forEach { view ->
                 if (view.visibility != View.GONE) {
@@ -10610,8 +10750,12 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     fun minimize() {
         resetVideoZoom(animate = false)
+        if (isPortraitFullscreen) {
+            applyPortraitFullscreenMode(false)
+        }
         with(binding) {
             isMaximized = false
+            playerControls.portraitFullscreen?.visibility = View.GONE
             hideTvPlayerOsd(animate = false)
             if (isTv) {
                 exitTvChatFreeMove(restorePrevious = false)
@@ -10757,7 +10901,24 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 updateTvClockVisibility()
             }
             if (isPortrait) {
-                chatLayout.visibility = View.VISIBLE
+                if (!isTv && !castOverlay.isVisible) {
+                    playerControls.portraitFullscreen?.visibility = View.VISIBLE
+                }
+                val wantPortraitFs = shouldAutoEnablePortraitFullscreen(
+                    isTv = isTv,
+                    isPortrait = true,
+                    isMaximized = true,
+                    isCastActive = castOverlay.isVisible,
+                    autoSettingEnabled = requireContext().prefs().getBoolean(C.PLAYER_PORTRAIT_AUTO_VERTICAL, true),
+                    userOverride = portraitFullscreenUserOverride,
+                    videoWidth = lastVideoWidth,
+                    videoHeight = lastVideoHeight,
+                )
+                if (wantPortraitFs) {
+                    applyPortraitFullscreenMode(true)
+                } else {
+                    chatLayout.visibility = View.VISIBLE
+                }
             } else {
                 hideStatusBar()
                 if (isChatOpen) {
@@ -11279,6 +11440,27 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 heldLongKeyCode = 0
             }
             return true
+        }
+
+        /**
+         * Determines whether Mobile Fullscreen Portrait Mode should be active based on orientation,
+         * video dimensions (9:16 vertical streams), user manual toggle, and the auto-vertical setting.
+         * Always returns false on Android TV.
+         */
+        fun shouldAutoEnablePortraitFullscreen(
+            isTv: Boolean,
+            isPortrait: Boolean,
+            isMaximized: Boolean,
+            isCastActive: Boolean,
+            autoSettingEnabled: Boolean,
+            userOverride: Boolean?,
+            videoWidth: Int,
+            videoHeight: Int,
+        ): Boolean {
+            if (isTv || !isPortrait || !isMaximized || isCastActive) return false
+            if (userOverride != null) return userOverride
+            if (!autoSettingEnabled) return false
+            return videoWidth > 0 && videoHeight > videoWidth
         }
     }
 }
