@@ -1625,4 +1625,11 @@
     <string name="player_portrait_auto_vertical_summary">Riempie automaticamente lo schermo in verticale con chat in sovrimpressione per le live verticali (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch richiede di accettare i termini delle Previsioni una volta su twitch.tv prima di scommettere</string>
     <string name="player_portrait_fullscreen_summary">Mostra un pulsante in verticale per passare allo schermo intero verticale con chat in sovrimpressione</string>
+    <string name="tv_recover_vods">Recupera VOD</string>
+    <string name="tv_recover_vods_title">Recupera VOD non in elenco</string>
+    <string name="tv_recover_vods_loading">Caricamento delle dirette recenti…</string>
+    <string name="tv_recover_vods_searching">Ricerca sui server di Twitch…</string>
+    <string name="tv_recover_vods_empty">Nessuna diretta recente trovata per questo canale.</string>
+    <string name="tv_recover_vods_not_found">Questo VOD non è più disponibile sui server di Twitch.</string>
+    <string name="tv_recover_vods_error">Impossibile raggiungere il servizio di recupero VOD. Riprova più tardi.</string>
 </resources>

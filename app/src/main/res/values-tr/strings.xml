@@ -1626,4 +1626,11 @@
     <string name="player_portrait_auto_vertical_summary">Dikey (9:16) yayınlarda ekranı otomatik doldurur ve sohbeti alta yerleştirir</string>
     <string name="tv_prediction_must_accept_tos">Twitch, puan yatırmadan önce twitch.tv üzerinden Tahmin şartlarını bir kez kabul etmenizi ister</string>
     <string name="player_portrait_fullscreen_summary">Dikey modda sohbetin üstte göründüğü dikey tam ekrana geçmek için bir düğme göster</string>
+    <string name="tv_recover_vods">VOD Kurtar</string>
+    <string name="tv_recover_vods_title">Liste dışı VOD\'ları kurtar</string>
+    <string name="tv_recover_vods_loading">Son yayınlar alınıyor…</string>
+    <string name="tv_recover_vods_searching">Twitch sunucularında aranıyor…</string>
+    <string name="tv_recover_vods_empty">Bu kanal için yakın tarihli yayın bulunamadı.</string>
+    <string name="tv_recover_vods_not_found">Bu VOD artık Twitch sunucularında mevcut değil.</string>
+    <string name="tv_recover_vods_error">VOD kurtarma hizmetine ulaşılamadı. Lütfen daha sonra tekrar deneyin.</string>
 </resources>

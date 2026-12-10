@@ -1625,4 +1625,11 @@
     <string name="player_portrait_auto_vertical_summary">Автоматически разворачивать вертикальные (9:16) стримы на весь экран с чатом поверх видео</string>
     <string name="tv_prediction_must_accept_tos">Twitch требует один раз принять условия Прогнозов на twitch.tv перед ставкой</string>
     <string name="player_portrait_fullscreen_summary">Показывать кнопку в портретном режиме для переключения в вертикальный полноэкранный режим с чатом поверх видео</string>
+    <string name="tv_recover_vods">Восстановить VOD</string>
+    <string name="tv_recover_vods_title">Восстановить скрытые записи</string>
+    <string name="tv_recover_vods_loading">Загрузка недавних трансляций…</string>
+    <string name="tv_recover_vods_searching">Поиск на серверах Twitch…</string>
+    <string name="tv_recover_vods_empty">Недавние трансляции для этого канала не найдены.</string>
+    <string name="tv_recover_vods_not_found">Эта запись VOD больше недоступна на серверах Twitch.</string>
+    <string name="tv_recover_vods_error">Не удалось подключиться к сервису восстановления VOD. Попробуйте позже.</string>
 </resources>

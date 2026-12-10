@@ -1625,4 +1625,11 @@
     <string name="player_portrait_auto_vertical_summary">Remplit automatiquement l\'écran en mode portrait avec le chat superposé pour les lives verticaux (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch demande d\'accepter les conditions des Prédictions une fois sur twitch.tv avant de parier</string>
     <string name="player_portrait_fullscreen_summary">Afficher un bouton en mode portrait pour passer en plein écran vertical avec le chat superposé</string>
+    <string name="tv_recover_vods">Récupérer VOD</string>
+    <string name="tv_recover_vods_title">Récupérer des VOD non répertoriées</string>
+    <string name="tv_recover_vods_loading">Recherche des lives récents…</string>
+    <string name="tv_recover_vods_searching">Recherche sur les serveurs Twitch…</string>
+    <string name="tv_recover_vods_empty">Aucun live récent trouvé pour cette chaîne.</string>
+    <string name="tv_recover_vods_not_found">Cette VOD n\'est plus disponible sur les serveurs Twitch.</string>
+    <string name="tv_recover_vods_error">Impossible de joindre le service de récupération des VOD. Réessayez plus tard.</string>
 </resources>

@@ -1630,4 +1630,11 @@
     <string name="player_portrait_auto_vertical_summary">Llena automáticamente la pantalla en vertical con chat superpuesto en directos verticales (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch requiere aceptar los términos de Predicciones una vez en twitch.tv antes de apostar</string>
     <string name="player_portrait_fullscreen_summary">Mostrar un botón en modo vertical para cambiar a pantalla completa vertical con chat superpuesto</string>
+    <string name="tv_recover_vods">Recuperar VODs</string>
+    <string name="tv_recover_vods_title">Recuperar VODs no listados</string>
+    <string name="tv_recover_vods_loading">Obteniendo directos recientes…</string>
+    <string name="tv_recover_vods_searching">Buscando en los servidores de Twitch…</string>
+    <string name="tv_recover_vods_empty">No se encontraron directos recientes para este canal.</string>
+    <string name="tv_recover_vods_not_found">Este VOD ya no está disponible en los servidores de Twitch.</string>
+    <string name="tv_recover_vods_error">No se pudo conectar con el servicio de recuperación de VODs. Inténtalo más tarde.</string>
 </resources>

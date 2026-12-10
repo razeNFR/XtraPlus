@@ -2232,6 +2232,10 @@ class ExoPlayerService : BasePlaybackService() {
                     }
                 }
             }
+            if (skipAccessToken && quality == null && !qualities.isNullOrEmpty()) {
+                setDefaultQuality()
+                serviceListener?.changePlayerMode()
+            }
             val url = if (skipAccessToken) {
                 quality?.url
             } else {

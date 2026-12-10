@@ -1625,4 +1625,11 @@
     <string name="player_portrait_auto_vertical_summary">观看竖屏 (9:16) 直播时自动全屏显示并将聊天室叠加在底部</string>
     <string name="tv_prediction_must_accept_tos">Twitch 要求在下注频道点数前先在 twitch.tv 上接受一次竞猜条款</string>
     <string name="player_portrait_fullscreen_summary">在竖屏模式下显示切换按钮，以开启叠加聊天室的竖屏全屏模式</string>
+    <string name="tv_recover_vods">恢复回放</string>
+    <string name="tv_recover_vods_title">恢复未公开的视频回放</string>
+    <string name="tv_recover_vods_loading">正在获取最近的直播记录…</string>
+    <string name="tv_recover_vods_searching">正在搜索 Twitch 服务器…</string>
+    <string name="tv_recover_vods_empty">未找到此频道最近的直播记录。</string>
+    <string name="tv_recover_vods_not_found">此回放在 Twitch 服务器上已不可用。</string>
+    <string name="tv_recover_vods_error">无法连接回放恢复服务，请稍后再试。</string>
 </resources>

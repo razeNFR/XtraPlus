@@ -1625,4 +1625,11 @@
     <string name="player_portrait_auto_vertical_summary">ملء الشاشة تلقائياً في الوضع العمودي مع تراكب الدردشة عند مشاهدة بث عمودي (9:16)</string>
     <string name="tv_prediction_must_accept_tos">يتطلب Twitch قبول شروط التوقعات مرة واحدة على twitch.tv قبل المراهنة بنقاط القناة</string>
     <string name="player_portrait_fullscreen_summary">إظهار زر في الوضع العمودي للتبديل إلى ملء الشاشة العمودي مع تراكب الدردشة</string>
+    <string name="tv_recover_vods">استعادة التسجيلات</string>
+    <string name="tv_recover_vods_title">استعادة تسجيلات البث غير المدرجة</string>
+    <string name="tv_recover_vods_loading">جارٍ جلب البثوث الأخيرة…</string>
+    <string name="tv_recover_vods_searching">جارٍ البحث في خوادم Twitch…</string>
+    <string name="tv_recover_vods_empty">لم يتم العثور على بثوث حديثة لهذه القناة.</string>
+    <string name="tv_recover_vods_not_found">هذا التسجيل لم يعد متوفراً على خوادم Twitch.</string>
+    <string name="tv_recover_vods_error">تعذر الوصول إلى خدمة استعادة التسجيلات. يرجى المحاولة لاحقاً.</string>
 </resources>

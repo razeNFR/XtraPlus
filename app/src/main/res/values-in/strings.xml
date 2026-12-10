@@ -1626,4 +1626,11 @@
     <string name="player_portrait_auto_vertical_summary">Otomatis memenuhi layar dalam mode potret dengan chat di bagian bawah saat menonton stream vertikal (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch mengharuskan Anda menyetujui ketentuan Prediksi sekali di twitch.tv sebelum bertaruh poin</string>
     <string name="player_portrait_fullscreen_summary">Tampilkan tombol di mode potret untuk beralih ke layar penuh vertikal dengan chat di bagian bawah</string>
+    <string name="tv_recover_vods">Pulihkan VOD</string>
+    <string name="tv_recover_vods_title">Pulihkan VOD tidak terdaftar</string>
+    <string name="tv_recover_vods_loading">Mengambil siaran terbaru…</string>
+    <string name="tv_recover_vods_searching">Mencari di server Twitch…</string>
+    <string name="tv_recover_vods_empty">Tidak ada siaran terbaru yang ditemukan untuk saluran ini.</string>
+    <string name="tv_recover_vods_not_found">VOD ini sudah tidak tersedia di server Twitch.</string>
+    <string name="tv_recover_vods_error">Tidak dapat menghubungi layanan pemulihan VOD. Silakan coba lagi nanti.</string>
 </resources>

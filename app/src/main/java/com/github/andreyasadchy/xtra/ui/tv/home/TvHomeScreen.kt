@@ -1194,8 +1194,16 @@ private fun HeroBanner(
                                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
                             }
                         },
-                        update = { player.setVideoTextureView(it) },
-                        onRelease = { runCatching { player.clearVideoTextureView(it) } },
+                        update = {
+                            if (it.tag !== player) {
+                                it.tag = player
+                                player.setVideoTextureView(it)
+                            }
+                        },
+                        onRelease = {
+                            it.tag = null
+                            runCatching { player.clearVideoTextureView(it) }
+                        },
                         modifier = Modifier
                             .focusProperties { canFocus = false }
                             .wrapContentHeight(unbounded = true)

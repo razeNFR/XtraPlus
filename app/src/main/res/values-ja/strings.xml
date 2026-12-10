@@ -1625,4 +1625,11 @@
     <string name="player_portrait_auto_vertical_summary">縦長（9:16）配信を視聴する際、自動的に縦全画面＋下部チャットオーバーレイで表示します</string>
     <string name="tv_prediction_must_accept_tos">ポイントを賭ける前に twitch.tv で予想の利用規約に一度同意する必要があります</string>
     <string name="player_portrait_fullscreen_summary">縦画面でチャットをオーバーレイ表示する縦フルスクリーン切替ボタンを表示する</string>
+    <string name="tv_recover_vods">VODを復元</string>
+    <string name="tv_recover_vods_title">限定公開VODを復元</string>
+    <string name="tv_recover_vods_loading">最近の配信を取得中…</string>
+    <string name="tv_recover_vods_searching">Twitchサーバーを検索中…</string>
+    <string name="tv_recover_vods_empty">このチャンネルの最近の配信が見つかりませんでした。</string>
+    <string name="tv_recover_vods_not_found">このVODはTwitchサーバー上で利用できなくなっています。</string>
+    <string name="tv_recover_vods_error">VOD復元サービスに接続できませんでした。しばらくしてからもう一度お試しください。</string>
 </resources>

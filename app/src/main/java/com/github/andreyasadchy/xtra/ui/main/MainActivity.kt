@@ -2963,7 +2963,9 @@ class MainActivity : AppCompatActivity() {
             (playerFragment as? PlayerFragment)?.canEnterPictureInPicture() == true
         ) {
             try {
-                enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                val pipParams = (playerFragment as? PlayerFragment)?.buildPictureInPictureParams()
+                    ?: PictureInPictureParams.Builder().build()
+                enterPictureInPictureMode(pipParams)
             } catch (e: IllegalStateException) {
                 //device doesn't support PIP
             }
@@ -3945,7 +3947,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun startVideo(video: Video, offset: Long?, ignoreSavedPosition: Boolean = false, qualities: String? = null) {
+    fun startVideo(
+        video: Video,
+        offset: Long?,
+        ignoreSavedPosition: Boolean = false,
+        qualities: String? = null,
+        skipAccessToken: Boolean = false,
+    ) {
         currentClipId = null
         if (video.id != null) {
             if (isTv) {
@@ -3989,6 +3997,7 @@ class MainActivity : AppCompatActivity() {
             videoAnimatedPreviewURL = video.animatedPreviewURL,
             position = offset,
             qualities = qualities,
+            skipAccessToken = skipAccessToken,
         )
         BasePlaybackService.pendingImmediatePlaybackState = state
         viewModel.savePlaybackState(state)
@@ -4252,7 +4261,9 @@ class MainActivity : AppCompatActivity() {
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
             prefs.getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
         ) {
-            setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(true).build())
+            val pipParams = (fragment as? PlayerFragment)?.buildPictureInPictureParams(autoEnter = true)
+                ?: PictureInPictureParams.Builder().setAutoEnterEnabled(true).build()
+            setPictureInPictureParams(pipParams)
         }
     }
 

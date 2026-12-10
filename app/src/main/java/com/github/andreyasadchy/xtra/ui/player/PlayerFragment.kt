@@ -23,7 +23,9 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import android.util.Rational
 import android.util.TypedValue
+import androidx.annotation.RequiresApi
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
@@ -129,6 +131,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     /** Mobile only: vertical fullscreen portrait mode (full-height video + bottom overlaid chat). */
     private var isPortraitFullscreen = false
     private var portraitFullscreenUserOverride: Boolean? = null
+    private var lastPipPlaying = true
+    private var lastPipAutoEnter: Boolean? = null
     private var lastVideoWidth = 0
     private var lastVideoHeight = 0
     private var lastBottomSystemInset = 0
@@ -2267,6 +2271,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             playerLayout.requestLayout()
             chatLayout.requestLayout()
         }
+        applyPictureInPictureParams()
     }
 
     private fun initLayout() {
@@ -2341,10 +2346,18 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 if (wantPortraitFs) {
                     applyPortraitFullscreenMode(true)
                 } else {
+                    val wasPortraitFs = isPortraitFullscreen
                     isPortraitFullscreen = false
+                    if (wasPortraitFs) {
+                        applyPictureInPictureParams()
+                    }
                 }
             } else {
+                val wasPortraitFs = isPortraitFullscreen
                 isPortraitFullscreen = false
+                if (wasPortraitFs) {
+                    applyPictureInPictureParams()
+                }
                 chatLayout.portraitOverlayFraction = 0f
                 chatLayout.updatePadding(top = 0)
                 applyPortraitOverlayChatFade(false)
@@ -3109,27 +3122,19 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 }
                 controllerHideOnTouch = true
                 if (isCasting) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                        requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
-                    ) {
-                        requireActivity().setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
-                    }
+                    applyPictureInPictureParams(autoEnter = false)
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
                     requireContext().prefs().getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
                 ) {
-                    requireActivity().setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(true).build())
+                    applyPictureInPictureParams(autoEnter = true)
                 }
             } else {
                 controllerHideOnTouch = false
                 showController(force = true)
                 updateProgress()
                 requireView().keepScreenOn = true
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
-                ) {
-                    requireActivity().setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build())
-                }
+                applyPictureInPictureParams(autoEnter = false)
             }
         }
     }
@@ -10265,65 +10270,98 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 playbackService?.castActive != true
     }
 
-    protected fun setPipActions(playing: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
-            requireContext().prefs().getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
-        ) {
-            requireActivity().setPictureInPictureParams(
-                PictureInPictureParams.Builder().apply {
-                    setActions(listOf(
-                        RemoteAction(
-                            Icon.createWithResource(requireContext(), R.drawable.baseline_audiotrack_black_24),
-                            getString(R.string.audio_only),
-                            getString(R.string.audio_only),
-                            PendingIntent.getBroadcast(
-                                requireContext(),
-                                REQUEST_CODE_AUDIO_ONLY,
-                                Intent(MainActivity.INTENT_START_AUDIO_ONLY).setPackage(requireContext().packageName),
-                                PendingIntent.FLAG_IMMUTABLE
-                            )
-                        ),
-                        RemoteAction(
-                            Icon.createWithResource(requireContext(), R.drawable.baseline_close_black_36),
-                            getString(R.string.close_player),
-                            getString(R.string.close_player),
-                            PendingIntent.getBroadcast(
-                                requireContext(),
-                                REQUEST_CODE_CLOSE,
-                                Intent(MainActivity.INTENT_CLOSE_PLAYER).setPackage(requireContext().packageName),
-                                PendingIntent.FLAG_IMMUTABLE
-                            )
-                        ),
-                        if (playing) {
-                            RemoteAction(
-                                Icon.createWithResource(requireContext(), R.drawable.baseline_pause_black_48),
-                                getString(R.string.pause),
-                                getString(R.string.pause),
-                                PendingIntent.getBroadcast(
-                                    requireContext(),
-                                    REQUEST_CODE_PLAY_PAUSE,
-                                    Intent(MainActivity.INTENT_PLAY_PAUSE_PLAYER).setPackage(requireContext().packageName),
-                                    PendingIntent.FLAG_IMMUTABLE
-                                )
-                            )
-                        } else {
-                            RemoteAction(
-                                Icon.createWithResource(requireContext(), R.drawable.baseline_play_arrow_black_48),
-                                getString(R.string.resume),
-                                getString(R.string.resume),
-                                PendingIntent.getBroadcast(
-                                    requireContext(),
-                                    REQUEST_CODE_PLAY_PAUSE,
-                                    Intent(MainActivity.INTENT_PLAY_PAUSE_PLAYER).setPackage(requireContext().packageName),
-                                    PendingIntent.FLAG_IMMUTABLE
-                                )
-                            )
-                        }
-                    ))
-                }.build()
-            )
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun buildPictureInPictureParams(
+        playing: Boolean = lastPipPlaying,
+        autoEnter: Boolean? = lastPipAutoEnter,
+    ): PictureInPictureParams {
+        lastPipPlaying = playing
+        if (autoEnter != null) {
+            lastPipAutoEnter = autoEnter
         }
+        val (aspectW, aspectH) = resolvePipAspectRatioPair(isPortraitFullscreen && !isTv)
+        return PictureInPictureParams.Builder().apply {
+            setAspectRatio(Rational(aspectW, aspectH))
+            if (isAdded && context != null) {
+                val ctx = requireContext()
+                setActions(listOf(
+                    RemoteAction(
+                        Icon.createWithResource(ctx, R.drawable.baseline_audiotrack_black_24),
+                        getString(R.string.audio_only),
+                        getString(R.string.audio_only),
+                        PendingIntent.getBroadcast(
+                            ctx,
+                            REQUEST_CODE_AUDIO_ONLY,
+                            Intent(MainActivity.INTENT_START_AUDIO_ONLY).setPackage(ctx.packageName),
+                            PendingIntent.FLAG_IMMUTABLE
+                        )
+                    ),
+                    RemoteAction(
+                        Icon.createWithResource(ctx, R.drawable.baseline_close_black_36),
+                        getString(R.string.close_player),
+                        getString(R.string.close_player),
+                        PendingIntent.getBroadcast(
+                            ctx,
+                            REQUEST_CODE_CLOSE,
+                            Intent(MainActivity.INTENT_CLOSE_PLAYER).setPackage(ctx.packageName),
+                            PendingIntent.FLAG_IMMUTABLE
+                        )
+                    ),
+                    if (playing) {
+                        RemoteAction(
+                            Icon.createWithResource(ctx, R.drawable.baseline_pause_black_48),
+                            getString(R.string.pause),
+                            getString(R.string.pause),
+                            PendingIntent.getBroadcast(
+                                ctx,
+                                REQUEST_CODE_PLAY_PAUSE,
+                                Intent(MainActivity.INTENT_PLAY_PAUSE_PLAYER).setPackage(ctx.packageName),
+                                PendingIntent.FLAG_IMMUTABLE
+                            )
+                        )
+                    } else {
+                        RemoteAction(
+                            Icon.createWithResource(ctx, R.drawable.baseline_play_arrow_black_48),
+                            getString(R.string.resume),
+                            getString(R.string.resume),
+                            PendingIntent.getBroadcast(
+                                ctx,
+                                REQUEST_CODE_PLAY_PAUSE,
+                                Intent(MainActivity.INTENT_PLAY_PAUSE_PLAYER).setPackage(ctx.packageName),
+                                PendingIntent.FLAG_IMMUTABLE
+                            )
+                        )
+                    }
+                ))
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val effectiveAutoEnter = autoEnter ?: lastPipAutoEnter
+                if (effectiveAutoEnter != null) {
+                    setAutoEnterEnabled(effectiveAutoEnter)
+                }
+            }
+        }.build()
+    }
+
+    private fun applyPictureInPictureParams(
+        playing: Boolean = lastPipPlaying,
+        autoEnter: Boolean? = lastPipAutoEnter,
+    ) {
+        val act = activity ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            act.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            val pipEnabled = act.prefs().getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
+            if (!pipEnabled && autoEnter != false) return
+            runCatching {
+                act.setPictureInPictureParams(buildPictureInPictureParams(playing = playing, autoEnter = autoEnter))
+            }
+        }
+    }
+
+    protected fun setPipActions(playing: Boolean) {
+        lastPipPlaying = playing
+        applyPictureInPictureParams(playing = playing)
     }
 
     override fun onResume() {
@@ -10412,6 +10450,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 (chatFragment?.childFragmentManager?.findFragmentByTag("imageDialog") as? BottomSheetDialogFragment)?.dismiss()
             } else {
                 useController = true
+                if (isPortraitFullscreen && isMaximized && !isTv) {
+                    val chatDisabled = requireContext().prefs().getBoolean(C.CHAT_DISABLE, false)
+                    chatLayout.visibility = if (isChatOpen && !chatDisabled) View.VISIBLE else View.GONE
+                }
             }
         }
     }
@@ -11602,6 +11644,15 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 0
             }
             return maxOf(overlayHeight, systemBottomInsetPx.coerceAtLeast(0))
+        }
+
+        /**
+         * Resolves the Picture-in-Picture window aspect ratio pair (width, height):
+         * 9:16 when mobile vertical fullscreen portrait mode is active, otherwise standard 16:9.
+         * Both ratios sit within Android's supported PiP range (1:2.39 to 2.39:1).
+         */
+        fun resolvePipAspectRatioPair(isPortraitFullscreen: Boolean): Pair<Int, Int> {
+            return if (isPortraitFullscreen) 9 to 16 else 16 to 9
         }
     }
 }

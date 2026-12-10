@@ -1625,4 +1625,11 @@
     <string name="player_portrait_auto_vertical_summary">觀看直式 (9:16) 直播時自動全螢幕顯示並將聊天室疊加在底部</string>
     <string name="tv_prediction_must_accept_tos">Twitch 要求在下注頻道點數前先於 twitch.tv 接受一次預測條款</string>
     <string name="player_portrait_fullscreen_summary">在直式模式下顯示切換按鈕，以開啟疊加聊天室的直式全螢幕模式</string>
+    <string name="tv_recover_vods">還原重播</string>
+    <string name="tv_recover_vods_title">還原未公開的影片重播</string>
+    <string name="tv_recover_vods_loading">正在取得最近的直播紀錄…</string>
+    <string name="tv_recover_vods_searching">正在搜尋 Twitch 伺服器…</string>
+    <string name="tv_recover_vods_empty">找不到此頻道最近的直播紀錄。</string>
+    <string name="tv_recover_vods_not_found">此重播在 Twitch 伺服器上已無法存取。</string>
+    <string name="tv_recover_vods_error">無法連線至重播還原服務，請稍後再試。</string>
 </resources>

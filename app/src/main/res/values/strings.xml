@@ -1646,4 +1646,11 @@
     <string name="player_portrait_auto_vertical_summary">Automatically fill the screen in portrait mode with overlaid chat when watching a vertical (9:16) stream</string>
     <string name="tv_prediction_must_accept_tos">Twitch requires accepting Predictions Terms once on twitch.tv before wagering channel points</string>
     <string name="player_portrait_fullscreen_summary">Show a button in portrait mode to switch to fullscreen vertical video with overlaid chat</string>
+    <string name="tv_recover_vods">Recover VODs</string>
+    <string name="tv_recover_vods_title">Recover unlisted VODs</string>
+    <string name="tv_recover_vods_loading">Fetching recent streams…</string>
+    <string name="tv_recover_vods_searching">Searching Twitch servers…</string>
+    <string name="tv_recover_vods_empty">No recent streams were found for this channel.</string>
+    <string name="tv_recover_vods_not_found">This VOD is no longer available on Twitch servers.</string>
+    <string name="tv_recover_vods_error">Could not reach the VOD recovery service. Please try again later.</string>
 </resources>

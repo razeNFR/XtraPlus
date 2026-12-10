@@ -1625,4 +1625,11 @@
     <string name="player_portrait_auto_vertical_summary">Automatycznie wypełnia ekran w pionie z czatem na dole dla transmisji pionowych (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch wymaga jednorazowego zaakceptowania regulaminu Przewidywań na twitch.tv przed obstawianiem</string>
     <string name="player_portrait_fullscreen_summary">Pokaż przycisk w trybie pionowym, aby przełączyć na pionowy pełny ekran z czatem na wierzchu</string>
+    <string name="tv_recover_vods">Odzyskaj VOD</string>
+    <string name="tv_recover_vods_title">Odzyskaj niepubliczne VOD</string>
+    <string name="tv_recover_vods_loading">Pobieranie ostatnich transmisji…</string>
+    <string name="tv_recover_vods_searching">Przeszukiwanie serwerów Twitcha…</string>
+    <string name="tv_recover_vods_empty">Nie znaleziono ostatnich transmisji dla tego kanału.</string>
+    <string name="tv_recover_vods_not_found">Ten zapis VOD nie jest już dostępny na serwerach Twitcha.</string>
+    <string name="tv_recover_vods_error">Nie udało się połączyć z usługą odzyskiwania VOD. Spróbuj ponownie później.</string>
 </resources>
