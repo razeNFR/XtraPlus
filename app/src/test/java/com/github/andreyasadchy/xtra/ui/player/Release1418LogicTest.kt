@@ -279,6 +279,52 @@ class Release1418LogicTest {
     }
 
     @Test
+    fun bufferDrivenLiveSpeed_acceleratesDeterministicallyWithHysteresisAndSwapPlusFloor() {
+        val floor2s = 2_000_000L
+        // Stream starts at 4.9s buffer -> immediately accelerates at 1.03x regardless of box clock
+        val start = ExoPlayerService.computeBufferDrivenLiveSpeed(4_900_000L, floor2s, 1.03f, wasCatchingUp = false)
+        assertEquals(1.03f, start.speed, 0.0001f)
+        assertTrue(start.catchingUp)
+        assertEquals(false, start.guarded)
+
+        // Keeps accelerating continuously through 2.2s while catching up down to 2.0s floor
+        val mid = ExoPlayerService.computeBufferDrivenLiveSpeed(2_200_000L, floor2s, 1.03f, wasCatchingUp = true)
+        assertEquals(1.03f, mid.speed, 0.0001f)
+        assertTrue(mid.catchingUp)
+
+        // Drops under 2.0s -> stops and raises [guard]
+        val guarded = ExoPlayerService.computeBufferDrivenLiveSpeed(1_950_000L, floor2s, 1.03f, wasCatchingUp = true)
+        assertEquals(1.0f, guarded.speed, 0.0001f)
+        assertEquals(false, guarded.catchingUp)
+        assertTrue(guarded.guarded)
+
+        // Calm hysteresis zone [2.0s .. 2.4s) after stopping -> stays at 1.0x (no audio yo-yo)
+        val calm = ExoPlayerService.computeBufferDrivenLiveSpeed(2_250_000L, floor2s, 1.03f, wasCatchingUp = false)
+        assertEquals(1.0f, calm.speed, 0.0001f)
+        assertEquals(false, calm.catchingUp)
+        assertEquals(false, calm.guarded)
+
+        // Buffer climbs back to >= 2.4s -> automatically restarts 1.03x catch-up
+        val restart = ExoPlayerService.computeBufferDrivenLiveSpeed(2_450_000L, floor2s, 1.03f, wasCatchingUp = false)
+        assertEquals(1.03f, restart.speed, 0.0001f)
+        assertTrue(restart.catchingUp)
+
+        // Swap+ 3.0s floor: 3.5s catches up, 2.9s guards
+        val swapPlusFloor = ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2000L, swapPlusActive = true)
+        val spCatch = ExoPlayerService.computeBufferDrivenLiveSpeed(3_500_000L, swapPlusFloor, 1.03f, wasCatchingUp = false)
+        assertEquals(1.03f, spCatch.speed, 0.0001f)
+        val spGuard = ExoPlayerService.computeBufferDrivenLiveSpeed(2_900_000L, swapPlusFloor, 1.03f, wasCatchingUp = true)
+        assertEquals(1.0f, spGuard.speed, 0.0001f)
+        assertTrue(spGuard.guarded)
+
+        // Default / fixed 1.0x -> never accelerates or guards
+        val fixed = ExoPlayerService.computeBufferDrivenLiveSpeed(5_000_000L, floor2s, 1.0f, wasCatchingUp = false)
+        assertEquals(1.0f, fixed.speed, 0.0001f)
+        assertEquals(false, fixed.catchingUp)
+        assertEquals(false, fixed.guarded)
+    }
+
+    @Test
     fun liveAutoSpeed_clampsAccelerationWhenBufferBelowFloor() {
         assertEquals(
             1.0f,
