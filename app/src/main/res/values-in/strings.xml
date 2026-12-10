@@ -1634,4 +1634,7 @@
     <string name="tv_recover_vods_not_found">VOD ini sudah tidak tersedia di server Twitch.</string>
     <string name="tv_recover_vods_error">Tidak dapat menghubungi layanan pemulihan VOD. Silakan coba lagi nanti.</string>
     <string name="tv_live_speed_empty_summary">1.0x (tetap — tanpa kejar otomatis)</string>
+    <string name="tv_stats_on">Statistik · AKTIF</string>
+    <string name="tv_stats_off">Statistik · NONAKTIF</string>
+    <string name="tv_stats_mobile_move_hint">Seret statistik untuk memindahkan · Ketuk di sini untuk menyimpan</string>
 </resources>

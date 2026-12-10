@@ -321,6 +321,8 @@ class TvSettingsFragment : Fragment() {
         data class TextInput(
             val currentValue: String,
             val isNumeric: Boolean = false,
+            val isDecimal: Boolean = false,
+            val message: String? = null,
             val useTokenPrefs: Boolean = false,
             val tokenKey: String? = null,
         ) : Kind
@@ -2565,8 +2567,24 @@ class TvSettingsFragment : Fragment() {
                     "update_check_frequency" -> summary = context.getString(R.string.update_check_frequency_summary, cur.ifBlank { "24" })
                     else -> if (cur.isNotBlank() && tokenMapping == null) valueBadge = cur
                 }
-                val numeric = key == C.PLAYER_REWIND || key == C.PLAYER_FORWARD || key == "update_check_frequency"
-                Kind.TextInput(cur, isNumeric = numeric, useTokenPrefs = tokenMapping != null, tokenKey = tokenMapping)
+                val isDecimal = key == C.PLAYER_LIVE_MIN_SPEED || key == C.PLAYER_LIVE_MAX_SPEED
+                val numeric = isDecimal ||
+                    key == C.PLAYER_REWIND ||
+                    key == C.PLAYER_FORWARD ||
+                    key == "update_check_frequency" ||
+                    key == C.PLAYER_BUFFER_MIN ||
+                    key == C.PLAYER_BUFFER_MAX ||
+                    key == C.PLAYER_BUFFER_PLAYBACK ||
+                    key == C.PLAYER_BUFFER_REBUFFER ||
+                    key == C.PLAYER_LIVE_TARGET_OFFSET
+                Kind.TextInput(
+                    currentValue = cur,
+                    isNumeric = numeric,
+                    isDecimal = isDecimal,
+                    message = rk.dialogMessage,
+                    useTokenPrefs = tokenMapping != null,
+                    tokenKey = tokenMapping,
+                )
             }
             RawKind.Action -> {
                 when (key) {
@@ -3497,28 +3515,50 @@ class TvSettingsFragment : Fragment() {
         val edit = EditText(context).apply {
             setText(kind.currentValue)
             setSelection(text.length)
-            inputType = if (kind.isNumeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT
+            inputType = when {
+                kind.isDecimal -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                kind.isNumeric -> InputType.TYPE_CLASS_NUMBER
+                else -> InputType.TYPE_CLASS_TEXT
+            }
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_DONE
             if (disableSoftKeyboard) showSoftInputOnFocus = false
         }
-        val container = FrameLayout(context).apply {
+        val normalize: (String) -> String = { raw ->
+            if (kind.isDecimal) {
+                com.github.andreyasadchy.xtra.ui.player.StatsForNerdsOverlayView.normalizeDecimalInput(raw)
+            } else {
+                raw
+            }
+        }
+        val container = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
             val h = (22 * density).toInt()
             val v = (8 * density).toInt()
             setPadding(h, v, h, 0)
+            kind.message?.takeIf { it.isNotBlank() }?.let { hintText ->
+                addView(
+                    android.widget.TextView(context).apply {
+                        text = hintText
+                        textSize = 13f
+                        setTextColor(0xB8FFFFFF.toInt())
+                        setPadding(0, 0, 0, (10 * density).toInt())
+                    }
+                )
+            }
             addView(edit)
         }
         val dialog = context.getAlertDialogBuilder()
             .setTitle(title)
             .setView(container)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                onSave(edit.text?.toString().orEmpty())
+                onSave(normalize(edit.text?.toString().orEmpty()))
             }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
         edit.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
-                onSave(edit.text?.toString().orEmpty())
+                onSave(normalize(edit.text?.toString().orEmpty()))
                 dialog.dismiss()
                 true
             } else false
@@ -3773,7 +3813,7 @@ class TvSettingsFragment : Fragment() {
                 val entryValues: List<String>,
             ) : RawKind
             data class Slider(val defaultValue: Int, val min: Int, val max: Int, val step: Int) : RawKind
-            data class TextInput(val defaultText: String?) : RawKind
+            data class TextInput(val defaultText: String?, val dialogMessage: String? = null) : RawKind
             data object Action : RawKind
         }
 
@@ -3832,7 +3872,10 @@ class TvSettingsFragment : Fragment() {
                     max = pref.max,
                     step = pref.seekBarIncrement.takeIf { it > 0 } ?: 1,
                 )
-                is EditTextPreference -> RawKind.TextInput(defaultText = pref.text)
+                is EditTextPreference -> RawKind.TextInput(
+                    defaultText = pref.text,
+                    dialogMessage = pref.dialogMessage?.toString(),
+                )
                 else -> RawKind.Action
             }
             return RawPrefItem(

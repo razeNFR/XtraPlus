@@ -1633,4 +1633,7 @@
     <string name="tv_recover_vods_not_found">此回放在 Twitch 服务器上已不可用。</string>
     <string name="tv_recover_vods_error">无法连接回放恢复服务，请稍后再试。</string>
     <string name="tv_live_speed_empty_summary">1.0x（固定，无自动追赶）</string>
+    <string name="tv_stats_on">统计信息 · 开</string>
+    <string name="tv_stats_off">统计信息 · 关</string>
+    <string name="tv_stats_mobile_move_hint">拖动统计信息以移动 · 点击此处保存</string>
 </resources>

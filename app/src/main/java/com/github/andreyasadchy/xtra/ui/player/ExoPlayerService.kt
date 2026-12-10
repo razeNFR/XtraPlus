@@ -231,6 +231,45 @@ class ExoPlayerService : BasePlaybackService() {
     private fun createLiveConfiguration(): MediaItem.LiveConfiguration =
         buildLiveConfiguration(this)
 
+    @Volatile
+    var liveAdjustedSpeed: Float = 1.0f
+        private set
+
+    @Volatile
+    var liveSpeedClampedByBuffer: Boolean = false
+        private set
+
+    @Volatile
+    var activeVideoDecoderName: String? = null
+        private set
+
+    @Volatile
+    var measuredMediaBitrateBps: Long = 0L
+        private set
+
+    @Volatile
+    var sessionRebufferCount: Int = 0
+        private set
+
+    @Volatile
+    private var hasReachedReadyForCurrentMedia: Boolean = false
+
+    fun getConfiguredPlaybackBufferMs(): Long {
+        val raw = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
+        return resolveLiveAutoSpeedMinBufferUs(raw) / 1_000L
+    }
+
+    fun getNetworkLibraryLabel(): String = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP) ?: C.OKHTTP
+
+    private fun resetSessionTelemetry() {
+        liveAdjustedSpeed = 1.0f
+        liveSpeedClampedByBuffer = false
+        activeVideoDecoderName = null
+        measuredMediaBitrateBps = 0L
+        sessionRebufferCount = 0
+        hasReachedReadyForCurrentMedia = false
+    }
+
     private fun createLivePlaybackSpeedControl(): LivePlaybackSpeedControl {
         val delegate = DefaultLivePlaybackSpeedControl.Builder().build()
         val configuredPlaybackMs = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
@@ -259,21 +298,33 @@ class ExoPlayerService : BasePlaybackService() {
                                 player?.setPlaybackSpeed(1.0f)
                             }
                         }
+                        liveAdjustedSpeed = 1.0f
+                        liveSpeedClampedByBuffer = false
                         return 1.0f
                     }
                     if (bufferedDurationUs != androidx.media3.common.C.TIME_UNSET && bufferedDurationUs < 1_500_000L) {
+                        liveAdjustedSpeed = 1.0f
+                        liveSpeedClampedByBuffer = true
                         return 1.0f
                     }
+                    liveAdjustedSpeed = catchUp
+                    liveSpeedClampedByBuffer = false
                     return catchUp
                 }
                 if (liveTimeShiftedBehindMs > 0L) {
+                    liveAdjustedSpeed = 1.0f
+                    liveSpeedClampedByBuffer = false
                     return 1.0f
                 }
-                return clampLiveAutoPlaybackSpeed(
-                    delegateSpeed = delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs),
+                val delegateSpeed = delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs)
+                val finalSpeed = clampLiveAutoPlaybackSpeed(
+                    delegateSpeed = delegateSpeed,
                     bufferedDurationUs = bufferedDurationUs,
                     minSafeBufferUs = minSafeBufferUs,
                 )
+                liveAdjustedSpeed = finalSpeed
+                liveSpeedClampedByBuffer = delegateSpeed > 1.0f && finalSpeed <= 1.0f && finalSpeed < delegateSpeed
+                return finalSpeed
             }
 
             override fun getTargetLiveOffsetUs(): Long = delegate.getTargetLiveOffsetUs()
@@ -1057,10 +1108,17 @@ class ExoPlayerService : BasePlaybackService() {
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_READY) {
+                        hasReachedReadyForCurrentMedia = true
                         if (!dvrInitialSeekPending) {
                             videoStartPosition = null
                         }
                         streamEnded = false
+                    } else if (playbackState == Player.STATE_BUFFERING &&
+                        hasReachedReadyForCurrentMedia &&
+                        player?.playWhenReady == true &&
+                        android.os.SystemClock.elapsedRealtime() - lastUserSeekAt > 1_500L
+                    ) {
+                        sessionRebufferCount++
                     } else if (playbackState == Player.STATE_ENDED && type == STREAM) {
                         streamEnded = true
                         liveRecoveryJob?.cancel()
@@ -1236,21 +1294,43 @@ class ExoPlayerService : BasePlaybackService() {
             }.build()
             this.player = player
             player.addListener(playerListener)
-            if (BuildConfig.DEBUG) {
-                // debug: time of the playlists and of the first piece of video of a stream that starts
-                player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-                    override fun onLoadCompleted(
-                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
-                        loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
-                        mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData
-                    ) {
+            player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                override fun onVideoDecoderInitialized(
+                    eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                    decoderName: String,
+                    initializedTimestampMs: Long,
+                    initializationDurationMs: Long,
+                ) {
+                    if (visiblePlayer === player) {
+                        activeVideoDecoderName = decoderName
+                    }
+                }
+
+                override fun onLoadCompleted(
+                    eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                    loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                    mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                ) {
+                    if (BuildConfig.DEBUG) {
                         when (mediaLoadData.dataType) {
                             androidx.media3.common.C.DATA_TYPE_MANIFEST -> TvLoadTimer.markPlaylist()
                             androidx.media3.common.C.DATA_TYPE_MEDIA -> TvLoadTimer.mark("Premier morceau de vidéo")
                         }
                     }
-                })
-            }
+                    if (mediaLoadData.dataType == androidx.media3.common.C.DATA_TYPE_MEDIA &&
+                        visiblePlayer === player &&
+                        loadEventInfo.bytesLoaded > 0L
+                    ) {
+                        val segDurMs = mediaLoadData.mediaEndTimeMs - mediaLoadData.mediaStartTimeMs
+                        if (mediaLoadData.mediaStartTimeMs != androidx.media3.common.C.TIME_UNSET &&
+                            mediaLoadData.mediaEndTimeMs != androidx.media3.common.C.TIME_UNSET &&
+                            segDurMs in 200L..15_000L
+                        ) {
+                            measuredMediaBitrateBps = (loadEventInfo.bytesLoaded * 8L * 1000L) / segDurMs
+                        }
+                    }
+                }
+            })
             val session = MediaSession(this, "ExoPlayerService")
             this.session = session
             session.setCallback(sessionCallback)
@@ -1295,6 +1375,7 @@ class ExoPlayerService : BasePlaybackService() {
 
     private fun start(restorePauseState: Boolean) {
         lifecycleScope.launch {
+            resetSessionTelemetry()
             restorePlaybackState()
             experimentalFallback = ExperimentalFallback.NONE
             clearExperimentalBadgeNotice()
@@ -2962,6 +3043,37 @@ class ExoPlayerService : BasePlaybackService() {
                 setLivePlaybackSpeedControl(createLivePlaybackSpeedControl())
             }.build()
             player.addListener(playerListener)
+            player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                override fun onVideoDecoderInitialized(
+                    eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                    decoderName: String,
+                    initializedTimestampMs: Long,
+                    initializationDurationMs: Long,
+                ) {
+                    if (visiblePlayer === player) {
+                        activeVideoDecoderName = decoderName
+                    }
+                }
+
+                override fun onLoadCompleted(
+                    eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                    loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                    mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                ) {
+                    if (mediaLoadData.dataType == androidx.media3.common.C.DATA_TYPE_MEDIA &&
+                        visiblePlayer === player &&
+                        loadEventInfo.bytesLoaded > 0L
+                    ) {
+                        val segDurMs = mediaLoadData.mediaEndTimeMs - mediaLoadData.mediaStartTimeMs
+                        if (mediaLoadData.mediaStartTimeMs != androidx.media3.common.C.TIME_UNSET &&
+                            mediaLoadData.mediaEndTimeMs != androidx.media3.common.C.TIME_UNSET &&
+                            segDurMs in 200L..15_000L
+                        ) {
+                            measuredMediaBitrateBps = (loadEventInfo.bytesLoaded * 8L * 1000L) / segDurMs
+                        }
+                    }
+                }
+            })
             matchSecondaryQuality(player)
             startAdMainWatch()
             var playlistStatusCode = 0

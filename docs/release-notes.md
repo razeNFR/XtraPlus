@@ -1,6 +1,10 @@
 # XtraPlus 1.4.18
 
 ### New Features
+- **Redesigned Compact & Movable Stats for Nerds Overlay (TV & Mobile)**:
+  - Compact 6-line dark glass card featuring real-time **live catch-up speed** (`1.03x auto` / `0.97x auto` / `1.0x`, plus `[guard]` when the buffer safety floor kicks in), **`HW` / `SW` decoder badge**, measured bitrate, rebuffer counter, network library, and a lightweight **30-second live Buffer vs Latency sparkline** (with a dashed line at your *Buffer for playback* threshold).
+  - **Persistent ON/OFF toggle**: the HUD Stats button now clearly shows an active ON indicator (accent tint + green dot + `ON` / `OFF` tooltip) and keeps the overlay enabled across channel switches, stream reopenings, and restarts until turned off.
+  - **Long-press Free Move**: long-press the Stats button in the player HUD to move the Stats card anywhere on screen (D-pad arrows + OK to save on Android TV, finger drag + tap pill to save on Mobile) with saved position persistence.
 - **On-Demand Unlisted VOD Recovery (TV & Mobile)**:
   - Open any channel's **Videos** tab and select **Recover VODs** (native header pill on Android TV, action button on the sort bar on Mobile) to list only unlisted/hidden broadcasts (VODs already published on the channel are automatically filtered out) via `vodvod.top` and play them directly in XtraPlus's video player.
   - Runs strictly on user demand with bounded parallel CDN checks and instant cancellation when closing or pressing Back, keeping idle CPU/RAM overhead at zero.
@@ -12,9 +16,10 @@
 - **Smoother Live Video Previews on Android TV Home**:
   - Fixed stuttering live previews on the Home screen on lighter Android TV boxes (such as Mi Box 3 / Mali-450 GPUs), where previews lagged on Home despite playing smoothly in Following.
   - Removed Compose offscreen FBO clipping over the Home `TextureView` (replaced with native hardware `ViewOutlineProvider` rounded top corners), isolated the scrolling card title marquee onto its own graphics layer so 60fps text marquee ticks never invalidate the video layer, and guarded `setVideoTextureView` against redundant re-attachment on recomposition.
-- **Live Buffer Safety Guard for Custom Auto-Catch-Up Speeds (TV & Mobile)**:
+- **Live Buffer Safety Guard & Numeric Keyboards in Buffer Settings (TV & Mobile)**:
   - When custom live playback speeds (e.g. `0.97` / `1.03`) are configured under *Settings → Player → Buffer*, XtraPlus now caps automatic catch-up acceleration to `1.0x` whenever actual buffered duration drops below your configured **Buffer for playback** threshold (`2000 ms` by default, minimum `1000 ms`), preventing Media3 from draining the live buffer to `0s` and triggering micro-rebuffers.
-  - Default and Stability presets remain completely unchanged (`1.0x` fixed speed), and the live min/max speed descriptions in Buffer settings now clearly state that leaving them empty keeps fixed `1.0x` playback with no automatic catch-up.
+  - Default and Stability presets remain completely unchanged (`1.0x` fixed speed), and live min/max speed descriptions clearly state that empty = fixed `1.0x` with no automatic catch-up.
+  - All Buffer settings fields now open a dedicated **numeric keyboard** (digits only for millisecond fields, digits + decimal point `.` with automatic comma conversion for live speeds), and Android TV edit dialogs now display each field's description hint.
 
 ### Install
 - **Direct APK**: Download the 1.4.18 APK below and install it over the previous version — your settings and account are kept.

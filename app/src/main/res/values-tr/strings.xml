@@ -1634,4 +1634,7 @@
     <string name="tv_recover_vods_not_found">Bu VOD artık Twitch sunucularında mevcut değil.</string>
     <string name="tv_recover_vods_error">VOD kurtarma hizmetine ulaşılamadı. Lütfen daha sonra tekrar deneyin.</string>
     <string name="tv_live_speed_empty_summary">1.0x (sabit — otomatik yakalama yok)</string>
+    <string name="tv_stats_on">İstatistikler · AÇIK</string>
+    <string name="tv_stats_off">İstatistikler · KAPALI</string>
+    <string name="tv_stats_mobile_move_hint">Taşımak için istatistikleri sürükleyin · Kaydetmek için dokunun</string>
 </resources>

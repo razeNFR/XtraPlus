@@ -601,6 +601,52 @@ class ExoPlayerFragment : PlayerFragment() {
         playbackService?.resumeAfterDisplayChange()
     }
 
+    override fun getStatsSnapshot(): StatsForNerdsOverlayView.Snapshot? {
+        val service = playbackService ?: return null
+        val player = service.visiblePlayer ?: return null
+        val video = player.videoFormat
+        val audio = player.audioFormat
+        val bufferMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+        val isLive = service.type == BasePlaybackService.STREAM || player.isCurrentMediaItemLive
+        val latencyMs = service.getLiveLatencyMs() ?: if (player.isCurrentMediaItemLive) {
+            player.currentLiveOffset.takeIf { it != androidx.media3.common.C.TIME_UNSET }?.coerceAtLeast(0L)
+        } else {
+            null
+        }
+        val bitrateBps = video?.bitrate?.takeIf { it > 0 }?.toLong()
+            ?: video?.peakBitrate?.takeIf { it > 0 }?.toLong()
+            ?: service.measuredMediaBitrateBps.takeIf { it > 0L }
+            ?: 0L
+        val counters = player.videoDecoderCounters
+        val (playerInfo, proxyInfo) = service.getSourceAndProxyStats()
+        return StatsForNerdsOverlayView.Snapshot(
+            width = video?.width ?: 0,
+            height = video?.height ?: 0,
+            frameRate = video?.frameRate ?: 0f,
+            videoCodec = video?.codecs,
+            videoMimeType = video?.sampleMimeType,
+            decoderName = service.activeVideoDecoderName,
+            bitrateBps = bitrateBps,
+            audioCodec = audio?.codecs,
+            audioMimeType = audio?.sampleMimeType,
+            audioSampleRateHz = audio?.sampleRate ?: 0,
+            volumePercent = (player.volume * 100f).toInt(),
+            isLive = isLive,
+            bufferMs = bufferMs,
+            latencyMs = latencyMs,
+            playbackFloorMs = service.getConfiguredPlaybackBufferMs(),
+            userSpeed = player.playbackParameters.speed,
+            liveAdjustedSpeed = service.liveAdjustedSpeed,
+            liveSpeedClamped = service.liveSpeedClampedByBuffer,
+            droppedFrames = counters?.droppedBufferCount ?: 0,
+            renderedFrames = counters?.renderedOutputBufferCount ?: 0,
+            rebufferCount = service.sessionRebufferCount,
+            playerSource = playerInfo,
+            networkLibrary = service.getNetworkLibraryLabel(),
+            activeProxy = proxyInfo,
+        )
+    }
+
     override fun getStatsForNerds(): String {
         val player = playbackService?.visiblePlayer ?: return ""
         val video = player.videoFormat

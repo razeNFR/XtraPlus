@@ -537,6 +537,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
+            if (tvStatsFreeMoving) {
+                exitStatsFreeMove(restorePrevious = true)
+                return
+            }
             if (isTv && cancelTvScrub()) {
                 return
             }
@@ -1361,6 +1365,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     fun start() {
         setupTvHud()
         setupSeekPreview()
+        syncStatsOverlayFromPrefs(resetHistory = true)
         if (isTv && !dvrInitialHudShown && arguments?.getBoolean(KEY_DVR) == true && isMaximized) {
             dvrInitialHudShown = true
             peekHudOnStart = false
@@ -4039,7 +4044,15 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         return true
     }
 
-    private var tvStatsView: TextView? = null
+    private var tvStatsView: StatsForNerdsOverlayView? = null
+    private var tvStatsFreeMoving = false
+    private var tvStatsFreeCenterDown = false
+    private var tvStatsFreeBackDown = false
+    private var tvStatsFreePrevActive = false
+    private var tvStatsFreePrevX = 1f
+    private var tvStatsFreePrevY = 0f
+    private var tvStatsFreeHintView: TextView? = null
+    private var statsActiveDotDrawable: android.graphics.drawable.Drawable? = null
     private var seekPreview: TvSeekPreview? = null
     private var tvSeekStartEpochMs: Long? = null
 
@@ -6183,8 +6196,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             if (view == null || !stats.isVisible) {
                 return
             }
-            stats.text = getStatsForNerds() ?: ""
-            stats.postDelayed(this, 1000)
+            getStatsSnapshot()?.let { stats.update(it) }
+            stats.postDelayed(this, 1000L)
         }
     }
 
@@ -6199,6 +6212,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             }
         }
     }
+
+    open fun getStatsSnapshot(): StatsForNerdsOverlayView.Snapshot? = null
 
     open fun getStatsForNerds(): String? = null
 
@@ -7079,9 +7094,14 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             val prefs = requireContext().prefs()
             updateLiveLatencyPill(showDirectButton = false)
             statsForNerds.visibility = if (prefs.getBoolean(C.TV_BUTTON_STATS, true)) View.VISIBLE else View.GONE
+            updateStatsButtonVisual()
             statsForNerds.setOnClickListener {
                 showController(force = true)
                 toggleStatsForNerds()
+            }
+            statsForNerds.setOnLongClickListener {
+                startStatsFreeMove()
+                true
             }
             if (!prefs.getBoolean(C.CHAT_DISABLE, false) && playbackService?.type != BasePlaybackService.OFFLINE_VIDEO && prefs.getBoolean(C.TV_BUTTON_CHAT_LAYOUT, true)) {
                 chatLayoutSettings?.visibility = View.VISIBLE
@@ -8005,9 +8025,14 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             updateLiveLatencyPill(showDirectButton = false)
             statsForNerds.let { btn ->
                 btn.visibility = if (prefs.getBoolean(C.TV_BUTTON_STATS, true)) View.VISIBLE else View.GONE
+                updateStatsButtonVisual()
                 btn.setOnClickListener {
                     showController(force = true)
                     toggleStatsForNerds()
+                }
+                btn.setOnLongClickListener {
+                    startStatsFreeMove()
+                    true
                 }
             }
             tvProxy.let { btn ->
@@ -9385,25 +9410,394 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
     }
 
-    private fun toggleStatsForNerds() {
-        val stats = tvStatsView ?: TextView(requireContext()).apply {
-            setBackgroundResource(R.drawable.tv_chat_overlay_background)
-            typeface = android.graphics.Typeface.MONOSPACE
-            setTextColor(android.graphics.Color.WHITE)
-            textSize = 12f
-            val padding = (12 * resources.displayMetrics.density).toInt()
-            setPadding(padding, padding, padding, padding)
-            visibility = View.GONE
-            getTopRightStack().addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            tvStatsView = this
-        }
-        if (stats.isVisible) {
-            stats.visibility = View.GONE
-            stats.removeCallbacks(tvStatsAction)
+    private fun isCurrentlyInPip(): Boolean = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> activity?.isInPictureInPictureMode == true
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> !useController && isMaximized
+        else -> false
+    }
+
+    private fun updateStatsButtonVisual() {
+        val ctx = context ?: return
+        val btn = _binding?.playerControls?.statsForNerds ?: return
+        val enabled = ctx.prefs().getBoolean(C.TV_STATS_ENABLED, false)
+        val accentColor = if (isTv) {
+            com.github.andreyasadchy.xtra.ui.tv.TvAccent.color
         } else {
+            com.google.android.material.color.MaterialColors.getColor(btn, androidx.appcompat.R.attr.colorPrimary, Color.CYAN)
+        }
+        btn.imageTintList = android.content.res.ColorStateList.valueOf(if (enabled) accentColor else Color.WHITE)
+        btn.contentDescription = getString(if (enabled) R.string.tv_stats_on else R.string.tv_stats_off)
+        if (enabled) {
+            val dot = statsActiveDotDrawable ?: object : android.graphics.drawable.Drawable() {
+                private val density = resources.displayMetrics.density
+                private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    style = android.graphics.Paint.Style.FILL
+                    color = Color.parseColor("#4ADE80")
+                }
+                private val ringPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    style = android.graphics.Paint.Style.STROKE
+                    strokeWidth = 1.4f * density
+                    color = 0xE6101016.toInt()
+                }
+                override fun draw(canvas: android.graphics.Canvas) {
+                    val b = bounds
+                    if (b.isEmpty) return
+                    val r = 3.2f * density
+                    val cx = b.right - 7f * density
+                    val cy = b.top + 7f * density
+                    canvas.drawCircle(cx, cy, r, fillPaint)
+                    canvas.drawCircle(cx, cy, r, ringPaint)
+                }
+                override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha }
+                override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { fillPaint.colorFilter = colorFilter }
+                @Deprecated("Deprecated in Java")
+                override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+            }.also { d ->
+                statsActiveDotDrawable = d
+                btn.overlay.add(d)
+                btn.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    if (statsActiveDotDrawable === d) {
+                        d.setBounds(0, 0, v.width, v.height)
+                    }
+                }
+            }
+            if (btn.width > 0 && btn.height > 0) {
+                dot.setBounds(0, 0, btn.width, btn.height)
+            }
+            dot.invalidateSelf()
+        } else {
+            statsActiveDotDrawable?.let { d ->
+                btn.overlay.remove(d)
+                statsActiveDotDrawable = null
+            }
+        }
+    }
+
+    private fun ensureStatsOverlayView(): StatsForNerdsOverlayView {
+        return tvStatsView ?: StatsForNerdsOverlayView(requireContext()).also { view ->
+            view.visibility = View.GONE
+            tvStatsView = view
+            applyStatsOverlayPosition(view)
+        }
+    }
+
+    private fun applyStatsOverlayPosition(stats: StatsForNerdsOverlayView) {
+        val ctx = context ?: return
+        val b = _binding ?: return
+        val prefs = ctx.prefs()
+        val freeActive = prefs.getBoolean(C.TV_STATS_FREE_ACTIVE, false)
+        if (freeActive) {
+            if (stats.parent !== b.slidingLayout) {
+                (stats.parent as? ViewGroup)?.removeView(stats)
+                b.slidingLayout.addView(
+                    stats,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP or Gravity.START,
+                    )
+                )
+            }
+            val (xFrac, yFrac) = StatsForNerdsOverlayView.clampFreePosition(
+                prefs.getFloat(C.TV_STATS_FREE_X, 1f),
+                prefs.getFloat(C.TV_STATS_FREE_Y, 0f),
+            )
+            val positionNow = {
+                if (_binding != null && tvStatsView === stats && stats.parent === b.slidingLayout) {
+                    val density = resources.displayMetrics.density
+                    val marginH = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_horizontal) else (8f * density).toInt()
+                    val marginV = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_vertical) else (8f * density).toInt()
+                    val containerW = b.slidingLayout.width
+                    val containerH = b.slidingLayout.height
+                    val viewW = stats.width.takeIf { it > 0 } ?: stats.measuredWidth
+                    val viewH = stats.height.takeIf { it > 0 } ?: stats.measuredHeight
+                    if (containerW > 0 && containerH > 0 && viewW > 0 && viewH > 0) {
+                        val maxLeft = (containerW - viewW - marginH * 2).coerceAtLeast(0)
+                        val maxTop = (containerH - viewH - marginV * 2).coerceAtLeast(0)
+                        val lp = stats.layoutParams as FrameLayout.LayoutParams
+                        val targetLeft = marginH + (xFrac * maxLeft).toInt()
+                        val targetTop = marginV + (yFrac * maxTop).toInt()
+                        if (lp.leftMargin != targetLeft || lp.topMargin != targetTop || lp.gravity != (Gravity.TOP or Gravity.START)) {
+                            lp.gravity = Gravity.TOP or Gravity.START
+                            lp.leftMargin = targetLeft
+                            lp.topMargin = targetTop
+                            stats.layoutParams = lp
+                        }
+                    }
+                }
+            }
+            if (stats.width > 0 && b.slidingLayout.width > 0) {
+                positionNow()
+            } else {
+                stats.post { positionNow() }
+                stats.doOnLayout { positionNow() }
+            }
+        } else {
+            val stack = getTopRightStack()
+            if (stats.parent !== stack) {
+                (stats.parent as? ViewGroup)?.removeView(stats)
+                stack.addView(
+                    stats,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                )
+            }
+        }
+    }
+
+    private fun syncStatsOverlayFromPrefs(resetHistory: Boolean = false) {
+        val ctx = context ?: return
+        if (_binding == null) return
+        val enabled = ctx.prefs().getBoolean(C.TV_STATS_ENABLED, false)
+        updateStatsButtonVisual()
+        val shouldShow = enabled && isMaximized && !isCurrentlyInPip() && this is ExoPlayerFragment
+        if (shouldShow) {
+            val stats = ensureStatsOverlayView()
+            if (resetHistory) {
+                stats.resetHistory()
+            }
+            applyStatsOverlayPosition(stats)
             stats.visibility = View.VISIBLE
             stats.removeCallbacks(tvStatsAction)
             tvStatsAction.run()
+        } else {
+            tvStatsView?.let { stats ->
+                stats.visibility = View.GONE
+                stats.removeCallbacks(tvStatsAction)
+            }
+        }
+    }
+
+    private fun toggleStatsForNerds() {
+        val ctx = context ?: return
+        if (tvStatsFreeMoving) {
+            exitStatsFreeMove(restorePrevious = false)
+        }
+        val nextEnabled = !ctx.prefs().getBoolean(C.TV_STATS_ENABLED, false)
+        ctx.prefs().edit { putBoolean(C.TV_STATS_ENABLED, nextEnabled) }
+        syncStatsOverlayFromPrefs(resetHistory = nextEnabled)
+    }
+
+    fun isTvStatsFreeMoving(): Boolean = isMaximized && tvStatsFreeMoving
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun startStatsFreeMove() {
+        val ctx = context ?: return
+        val b = _binding ?: return
+        if (!isMaximized || this !is ExoPlayerFragment) return
+        if (tvChatFreeMoving) {
+            exitTvChatFreeMove(restorePrevious = false)
+        }
+        val prefs = ctx.prefs()
+        tvStatsFreePrevActive = prefs.getBoolean(C.TV_STATS_FREE_ACTIVE, false)
+        tvStatsFreePrevX = prefs.getFloat(C.TV_STATS_FREE_X, 1f)
+        tvStatsFreePrevY = prefs.getFloat(C.TV_STATS_FREE_Y, 0f)
+
+        if (!prefs.getBoolean(C.TV_STATS_ENABLED, false)) {
+            prefs.edit { putBoolean(C.TV_STATS_ENABLED, true) }
+        }
+        syncStatsOverlayFromPrefs(resetHistory = false)
+        val stats = ensureStatsOverlayView()
+
+        val density = resources.displayMetrics.density
+        val marginH = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_horizontal) else (8f * density).toInt()
+        val marginV = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_vertical) else (8f * density).toInt()
+        val containerW = b.slidingLayout.width
+        val containerH = b.slidingLayout.height
+        val (initX, initY) = if (stats.isVisible && stats.width > 0 && stats.height > 0 && containerW > 0 && containerH > 0) {
+            val statsLoc = IntArray(2)
+            val rootLoc = IntArray(2)
+            stats.getLocationInWindow(statsLoc)
+            b.slidingLayout.getLocationInWindow(rootLoc)
+            val relLeft = (statsLoc[0] - rootLoc[0] - marginH).coerceAtLeast(0)
+            val relTop = (statsLoc[1] - rootLoc[1] - marginV).coerceAtLeast(0)
+            val maxLeft = (containerW - stats.width - marginH * 2).coerceAtLeast(1)
+            val maxTop = (containerH - stats.height - marginV * 2).coerceAtLeast(1)
+            StatsForNerdsOverlayView.clampFreePosition(
+                relLeft.toFloat() / maxLeft.toFloat(),
+                relTop.toFloat() / maxTop.toFloat(),
+            )
+        } else if (tvStatsFreePrevActive) {
+            StatsForNerdsOverlayView.clampFreePosition(tvStatsFreePrevX, tvStatsFreePrevY)
+        } else {
+            1f to 0f
+        }
+
+        prefs.edit {
+            putBoolean(C.TV_STATS_FREE_ACTIVE, true)
+            putFloat(C.TV_STATS_FREE_X, initX)
+            putFloat(C.TV_STATS_FREE_Y, initY)
+        }
+        hideControlsForFreeMove()
+        tvStatsFreeMoving = true
+        tvStatsFreeCenterDown = false
+        tvStatsFreeBackDown = false
+        val accentColor = if (isTv) {
+            com.github.andreyasadchy.xtra.ui.tv.TvAccent.color
+        } else {
+            com.google.android.material.color.MaterialColors.getColor(b.root, androidx.appcompat.R.attr.colorPrimary, Color.CYAN)
+        }
+        stats.setFreeMoveHighlighted(true, accentColor)
+        applyStatsOverlayPosition(stats)
+        showStatsFreeMoveHint(accentColor)
+
+        if (!isTv) {
+            var downRawX = 0f
+            var downRawY = 0f
+            var startXFrac = initX
+            var startYFrac = initY
+            stats.setOnTouchListener { v, ev ->
+                if (!tvStatsFreeMoving) return@setOnTouchListener false
+                val cw = b.slidingLayout.width
+                val ch = b.slidingLayout.height
+                val maxL = (cw - v.width - marginH * 2).coerceAtLeast(1)
+                val maxT = (ch - v.height - marginV * 2).coerceAtLeast(1)
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = ev.rawX
+                        downRawY = ev.rawY
+                        startXFrac = ctx.prefs().getFloat(C.TV_STATS_FREE_X, initX)
+                        startYFrac = ctx.prefs().getFloat(C.TV_STATS_FREE_Y, initY)
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dxFrac = (ev.rawX - downRawX) / maxL.toFloat()
+                        val dyFrac = (ev.rawY - downRawY) / maxT.toFloat()
+                        val (nx, ny) = StatsForNerdsOverlayView.stepFreePosition(startXFrac, startYFrac, dxFrac, dyFrac)
+                        ctx.prefs().edit {
+                            putFloat(C.TV_STATS_FREE_X, nx)
+                            putFloat(C.TV_STATS_FREE_Y, ny)
+                        }
+                        applyStatsOverlayPosition(stats)
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
+        }
+    }
+
+    private fun showStatsFreeMoveHint(accentColor: Int) {
+        val b = _binding ?: return
+        val density = resources.displayMetrics.density
+        val vertical = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_vertical) else (16f * density).toInt()
+        val pill = tvStatsFreeHintView ?: TextView(requireContext()).apply {
+            setTextColor(Color.WHITE)
+            textSize = if (isTv) 14f else 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xE6141318.toInt())
+                cornerRadius = 999f * density
+                setStroke((2f * density).toInt(), accentColor)
+            }
+            val padH = (16f * density).toInt()
+            val padV = (8f * density).toInt()
+            setPadding(padH, padV, padH, padV)
+            elevation = 28f * density
+            isFocusable = false
+            if (!isTv) {
+                setOnClickListener {
+                    exitStatsFreeMove(restorePrevious = false)
+                    Toast.makeText(requireContext(), R.string.tv_free_move_saved, Toast.LENGTH_SHORT).show()
+                }
+            }
+            b.slidingLayout.addView(
+                this,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+                ).apply {
+                    topMargin = vertical
+                }
+            )
+            tvStatsFreeHintView = this
+        }
+        pill.text = getString(if (isTv) R.string.tv_free_move_hint else R.string.tv_stats_mobile_move_hint)
+        pill.visibility = View.VISIBLE
+    }
+
+    private fun exitStatsFreeMove(restorePrevious: Boolean) {
+        if (!tvStatsFreeMoving && tvStatsFreeHintView == null) return
+        if (restorePrevious && context != null) {
+            requireContext().prefs().edit {
+                putBoolean(C.TV_STATS_FREE_ACTIVE, tvStatsFreePrevActive)
+                putFloat(C.TV_STATS_FREE_X, tvStatsFreePrevX)
+                putFloat(C.TV_STATS_FREE_Y, tvStatsFreePrevY)
+            }
+        }
+        tvStatsFreeMoving = false
+        tvStatsFreeCenterDown = false
+        tvStatsFreeBackDown = false
+        tvStatsFreeHintView?.let { _binding?.slidingLayout?.removeView(it) }
+        tvStatsFreeHintView = null
+        tvStatsView?.let { stats ->
+            stats.setOnTouchListener(null)
+            stats.setFreeMoveHighlighted(false, Color.TRANSPARENT)
+            applyStatsOverlayPosition(stats)
+        }
+    }
+
+    private fun nudgeTvStatsFreeMove(keyCode: Int, repeatCount: Int) {
+        val ctx = context ?: return
+        val stats = tvStatsView ?: return
+        val step = if (repeatCount >= 4) 0.045f else 0.025f
+        val dx = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -step
+            KeyEvent.KEYCODE_DPAD_RIGHT -> step
+            else -> 0f
+        }
+        val dy = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> -step
+            KeyEvent.KEYCODE_DPAD_DOWN -> step
+            else -> 0f
+        }
+        val prefs = ctx.prefs()
+        val (nx, ny) = StatsForNerdsOverlayView.stepFreePosition(
+            prefs.getFloat(C.TV_STATS_FREE_X, 1f),
+            prefs.getFloat(C.TV_STATS_FREE_Y, 0f),
+            dx,
+            dy,
+        )
+        prefs.edit {
+            putFloat(C.TV_STATS_FREE_X, nx)
+            putFloat(C.TV_STATS_FREE_Y, ny)
+        }
+        applyStatsOverlayPosition(stats)
+    }
+
+    fun onTvStatsFreeMoveKey(event: KeyEvent): Boolean {
+        if (!isTv || !isTvStatsFreeMoving()) return false
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    nudgeTvStatsFreeMove(event.keyCode, event.repeatCount)
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    tvStatsFreeCenterDown = true
+                } else if (event.action == KeyEvent.ACTION_UP && tvStatsFreeCenterDown) {
+                    exitStatsFreeMove(restorePrevious = false)
+                    com.github.andreyasadchy.xtra.ui.tv.TvToast.makeText(requireContext(), R.string.tv_free_move_saved, Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_BACK -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    tvStatsFreeBackDown = true
+                } else if (event.action == KeyEvent.ACTION_UP && tvStatsFreeBackDown) {
+                    exitStatsFreeMove(restorePrevious = true)
+                }
+                return true
+            }
+            else -> return true
         }
     }
 
@@ -10413,6 +10807,13 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(chatLayout.windowToken, 0)
                 chatLayout.clearFocus()
                 initLayout()
+                tvStatsView?.takeIf { it.isVisible }?.let { stats ->
+                    slidingLayout.post {
+                        if (_binding != null && tvStatsView === stats) {
+                            applyStatsOverlayPosition(stats)
+                        }
+                    }
+                }
             }
             (childFragmentManager.findFragmentByTag("closeOnPip") as? PlayerSettingsDialog?)?.dismiss()
         }
@@ -10421,6 +10822,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
         with(binding) {
             if (isInPictureInPictureMode) {
+                if (tvStatsFreeMoving) {
+                    exitStatsFreeMove(restorePrevious = false)
+                }
                 resetVideoZoom(animate = false)
                 if (!isMaximized) {
                     isMaximized = true
@@ -10442,6 +10846,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 controllerAnimation?.cancel()
                 binding.playerControls.root.alpha = 0f
                 binding.playerControls.root.visibility = View.GONE
+                syncStatsOverlayFromPrefs(resetHistory = false)
                 // player dialog
                 (childFragmentManager.findFragmentByTag("closeOnPip") as? BottomSheetDialogFragment)?.dismiss()
                 // player chat message dialog
@@ -10454,6 +10859,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     val chatDisabled = requireContext().prefs().getBoolean(C.CHAT_DISABLE, false)
                     chatLayout.visibility = if (isChatOpen && !chatDisabled) View.VISIBLE else View.GONE
                 }
+                syncStatsOverlayFromPrefs(resetHistory = false)
             }
         }
     }
@@ -10920,6 +11326,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
         with(binding) {
             isMaximized = false
+            exitStatsFreeMove(restorePrevious = false)
+            syncStatsOverlayFromPrefs(resetHistory = false)
             playerControls.portraitFullscreen?.visibility = View.GONE
             hideTvPlayerOsd(animate = false)
             if (isTv) {
@@ -11037,6 +11445,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     fun maximize() {
         with(binding) {
             isMaximized = true
+            syncStatsOverlayFromPrefs(resetHistory = false)
             if (isTv) {
                 applyTvMinimizedFrame(false)
                 dragView.isFocusable = true
@@ -11498,6 +11907,13 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         tvStreamEndBannerView = null
         hideTvOfflineOverlay(immediate = true)
         tvOledProtectionActive = false
+        tvStatsFreeMoving = false
+        tvStatsFreeCenterDown = false
+        tvStatsFreeBackDown = false
+        tvStatsFreeHintView = null
+        statsActiveDotDrawable?.let { d -> _binding?.playerControls?.statsForNerds?.overlay?.remove(d) }
+        statsActiveDotDrawable = null
+        tvStatsView?.removeCallbacks(tvStatsAction)
         tvStatsView = null
         tvTopRightStack = null
         tvAdblockView = null

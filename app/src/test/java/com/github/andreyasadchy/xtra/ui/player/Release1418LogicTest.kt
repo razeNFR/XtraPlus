@@ -269,4 +269,37 @@ class Release1418LogicTest {
             0.0001f
         )
     }
+
+    @Test
+    fun statsOverlay_detectsSoftwareVsHardwareDecoders() {
+        assertTrue(StatsForNerdsOverlayView.isSoftwareDecoderName("c2.android.avc.decoder"))
+        assertTrue(StatsForNerdsOverlayView.isSoftwareDecoderName("OMX.google.h264.decoder"))
+        assertTrue(StatsForNerdsOverlayView.isSoftwareDecoderName("c2.android.av1-dav1d.decoder"))
+        assertEquals(false, StatsForNerdsOverlayView.isSoftwareDecoderName("OMX.amlogic.avc.decoder.awesome"))
+        assertEquals(false, StatsForNerdsOverlayView.isSoftwareDecoderName("c2.nvidia.h264.decode"))
+        assertEquals(false, StatsForNerdsOverlayView.isSoftwareDecoderName(null))
+    }
+
+    @Test
+    fun statsOverlay_formatsCodecResolutionBitrateAndDecimalInput() {
+        assertEquals("avc1", StatsForNerdsOverlayView.formatCodecShort("avc1.64002A", null))
+        assertEquals("hevc", StatsForNerdsOverlayView.formatCodecShort("hvc1.1.6.L120.90", null))
+        assertEquals("av1", StatsForNerdsOverlayView.formatCodecShort("av01.0.08M.08", null))
+        assertEquals("mp4a", StatsForNerdsOverlayView.formatCodecShort("mp4a.40.2", null))
+        assertEquals("1080p60", StatsForNerdsOverlayView.formatResolutionCompact(1920, 1080, 60f))
+        assertEquals("360p", StatsForNerdsOverlayView.formatResolutionCompact(640, 360, 0f))
+        assertEquals("1080x1920@60", StatsForNerdsOverlayView.formatResolutionCompact(1080, 1920, 60f))
+        assertEquals("6.4M", StatsForNerdsOverlayView.formatBitrateMbps(6_420_000L))
+        assertEquals("12M", StatsForNerdsOverlayView.formatBitrateMbps(12_300_000L))
+        assertNull(StatsForNerdsOverlayView.formatBitrateMbps(0L))
+        assertEquals("1.03", StatsForNerdsOverlayView.normalizeDecimalInput(" 1,03 "))
+        assertEquals("0.97", StatsForNerdsOverlayView.normalizeDecimalInput("0.97"))
+    }
+
+    @Test
+    fun statsOverlay_clampsAndStepsFreeMovePositionWithinBounds() {
+        assertEquals(0f to 1f, StatsForNerdsOverlayView.clampFreePosition(-0.2f, 1.5f))
+        assertEquals(0.5f to 0.25f, StatsForNerdsOverlayView.stepFreePosition(0.4f, 0.3f, 0.1f, -0.05f))
+        assertEquals(1f to 0f, StatsForNerdsOverlayView.stepFreePosition(0.99f, 0.01f, 0.05f, -0.05f))
+    }
 }

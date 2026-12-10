@@ -1633,4 +1633,7 @@
     <string name="tv_recover_vods_not_found">此重播在 Twitch 伺服器上已無法存取。</string>
     <string name="tv_recover_vods_error">無法連線至重播還原服務，請稍後再試。</string>
     <string name="tv_live_speed_empty_summary">1.0x（固定，無自動追趕）</string>
+    <string name="tv_stats_on">統計資訊 · 開</string>
+    <string name="tv_stats_off">統計資訊 · 關</string>
+    <string name="tv_stats_mobile_move_hint">拖動統計資訊以移動 · 點擊此處儲存</string>
 </resources>

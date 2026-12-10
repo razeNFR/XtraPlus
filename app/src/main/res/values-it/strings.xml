@@ -1633,4 +1633,7 @@
     <string name="tv_recover_vods_not_found">Questo VOD non è più disponibile sui server di Twitch.</string>
     <string name="tv_recover_vods_error">Impossibile raggiungere il servizio di recupero VOD. Riprova più tardi.</string>
     <string name="tv_live_speed_empty_summary">1.0x (fissa — nessun recupero auto)</string>
+    <string name="tv_stats_on">Statistiche · ON</string>
+    <string name="tv_stats_off">Statistiche · OFF</string>
+    <string name="tv_stats_mobile_move_hint">Trascina le statistiche per spostare · Tocca qui per salvare</string>
 </resources>
