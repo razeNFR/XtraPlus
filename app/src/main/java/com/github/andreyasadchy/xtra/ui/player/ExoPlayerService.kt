@@ -233,6 +233,8 @@ class ExoPlayerService : BasePlaybackService() {
 
     private fun createLivePlaybackSpeedControl(): LivePlaybackSpeedControl {
         val delegate = DefaultLivePlaybackSpeedControl.Builder().build()
+        val configuredPlaybackMs = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
+        val minSafeBufferUs = resolveLiveAutoSpeedMinBufferUs(configuredPlaybackMs)
         return object : LivePlaybackSpeedControl {
             override fun setLiveConfiguration(liveConfiguration: MediaItem.LiveConfiguration) {
                 delegate.setLiveConfiguration(liveConfiguration)
@@ -270,6 +272,7 @@ class ExoPlayerService : BasePlaybackService() {
                 return clampLiveAutoPlaybackSpeed(
                     delegateSpeed = delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs),
                     bufferedDurationUs = bufferedDurationUs,
+                    minSafeBufferUs = minSafeBufferUs,
                 )
             }
 
@@ -6091,7 +6094,18 @@ class ExoPlayerService : BasePlaybackService() {
                 effectiveOffset?.let { setTargetOffsetMs(it) }
             }.build()
 
-        const val LIVE_AUTO_SPEED_MIN_BUFFER_US = 1_500_000L
+        const val LIVE_AUTO_SPEED_MIN_FLOOR_MS = 1_000L
+        const val LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS = 2_000L
+
+        /**
+         * Resolves the minimum live buffer floor (µs) below which Media3 automatic catch-up acceleration (> 1.0x)
+         * is clamped back to 1.0x. Uses the user's configured "Buffer for playback" (`player_buffer_playback`,
+         * 2000 ms by default), floored at 1000 ms so low/zero values cannot drain the live buffer.
+         */
+        internal fun resolveLiveAutoSpeedMinBufferUs(playbackMs: Long?): Long {
+            val ms = (playbackMs ?: LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS).coerceAtLeast(LIVE_AUTO_SPEED_MIN_FLOOR_MS)
+            return ms * 1_000L
+        }
 
         /**
          * Prevents Media3's automatic live catch-up acceleration (> 1.0x) from draining the live buffer
@@ -6101,7 +6115,7 @@ class ExoPlayerService : BasePlaybackService() {
         internal fun clampLiveAutoPlaybackSpeed(
             delegateSpeed: Float,
             bufferedDurationUs: Long,
-            minSafeBufferUs: Long = LIVE_AUTO_SPEED_MIN_BUFFER_US,
+            minSafeBufferUs: Long = LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS * 1_000L,
         ): Float {
             if (delegateSpeed > 1.0f &&
                 bufferedDurationUs != androidx.media3.common.C.TIME_UNSET &&

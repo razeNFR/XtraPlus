@@ -13,7 +13,7 @@
   - Fixed stuttering live previews on the Home screen on lighter Android TV boxes (such as Mi Box 3 / Mali-450 GPUs), where previews lagged on Home despite playing smoothly in Following.
   - Removed Compose offscreen FBO clipping over the Home `TextureView` (replaced with native hardware `ViewOutlineProvider` rounded top corners), isolated the scrolling card title marquee onto its own graphics layer so 60fps text marquee ticks never invalidate the video layer, and guarded `setVideoTextureView` against redundant re-attachment on recomposition.
 - **Live Buffer Safety Guard for Custom Auto-Catch-Up Speeds (TV & Mobile)**:
-  - When custom live playback speeds (e.g. `0.97` / `1.03`) are configured under *Settings → Player → Buffer*, XtraPlus now caps automatic catch-up acceleration to `1.0x` whenever actual buffered duration drops below `1.5s`, preventing Media3 from draining the live buffer to `0s` and triggering micro-rebuffers.
+  - When custom live playback speeds (e.g. `0.97` / `1.03`) are configured under *Settings → Player → Buffer*, XtraPlus now caps automatic catch-up acceleration to `1.0x` whenever actual buffered duration drops below your configured **Buffer for playback** threshold (`2000 ms` by default, minimum `1000 ms`), preventing Media3 from draining the live buffer to `0s` and triggering micro-rebuffers.
   - Default and Stability presets remain completely unchanged (`1.0x` fixed speed), and the live min/max speed descriptions in Buffer settings now clearly state that leaving them empty keeps fixed `1.0x` playback with no automatic catch-up.
 
 ### Install

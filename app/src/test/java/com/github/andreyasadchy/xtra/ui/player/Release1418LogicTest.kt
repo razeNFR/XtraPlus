@@ -198,12 +198,32 @@ class Release1418LogicTest {
     }
 
     @Test
+    fun liveAutoSpeed_resolvesPlaybackBufferFloorWith1000msMinimum() {
+        assertEquals(2_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(null))
+        assertEquals(2_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2000L))
+        assertEquals(3_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(3000L))
+        assertEquals(1_500_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(1500L))
+        assertEquals(1_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(500L))
+        assertEquals(1_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(0L))
+    }
+
+    @Test
     fun liveAutoSpeed_clampsAccelerationWhenBufferBelowFloor() {
         assertEquals(
             1.0f,
             ExoPlayerService.clampLiveAutoPlaybackSpeed(
                 delegateSpeed = 1.03f,
+                bufferedDurationUs = 1_900_000L,
+                minSafeBufferUs = ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2000L),
+            ),
+            0.0001f
+        )
+        assertEquals(
+            1.0f,
+            ExoPlayerService.clampLiveAutoPlaybackSpeed(
+                delegateSpeed = 1.03f,
                 bufferedDurationUs = 800_000L,
+                minSafeBufferUs = ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(1000L),
             ),
             0.0001f
         )
@@ -211,11 +231,13 @@ class Release1418LogicTest {
 
     @Test
     fun liveAutoSpeed_allowsAccelerationWhenBufferHealthyAndPreservesSlowDown() {
+        val floorUs = ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2000L)
         assertEquals(
             1.03f,
             ExoPlayerService.clampLiveAutoPlaybackSpeed(
                 delegateSpeed = 1.03f,
                 bufferedDurationUs = 2_500_000L,
+                minSafeBufferUs = floorUs,
             ),
             0.0001f
         )
@@ -224,6 +246,7 @@ class Release1418LogicTest {
             ExoPlayerService.clampLiveAutoPlaybackSpeed(
                 delegateSpeed = 0.97f,
                 bufferedDurationUs = 400_000L,
+                minSafeBufferUs = floorUs,
             ),
             0.0001f
         )
@@ -232,6 +255,7 @@ class Release1418LogicTest {
             ExoPlayerService.clampLiveAutoPlaybackSpeed(
                 delegateSpeed = 1.0f,
                 bufferedDurationUs = 300_000L,
+                minSafeBufferUs = floorUs,
             ),
             0.0001f
         )
@@ -240,6 +264,7 @@ class Release1418LogicTest {
             ExoPlayerService.clampLiveAutoPlaybackSpeed(
                 delegateSpeed = 1.03f,
                 bufferedDurationUs = androidx.media3.common.C.TIME_UNSET,
+                minSafeBufferUs = floorUs,
             ),
             0.0001f
         )
