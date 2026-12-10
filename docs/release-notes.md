@@ -11,8 +11,10 @@
   - Replay chat now keeps loading subsequent message batches reliably and automatically recovers in the background without clearing existing messages or showing duplicates.
 - **Smoother Live Previews on Android TV Home**:
   - Fixed choppy or low-framerate live video previews on the Home screen (especially on lighter Android TV boxes like Mi Box and when preview zoom is enabled), bringing the same smooth playback as in the Following tab while keeping the exact same visual look.
-- **Smarter Live Speed Control & Steady `1.0x` During Swap Ad Breaks**:
+- **Smarter Live Speed Control, Safer Startup Buffer & Steady `1.0x` During Swap Ad Breaks**:
   - When a custom live minimum speed (e.g. `0.97`) is active in *Settings → Player → Buffer* (including via the new *Low latency* preset), playback gently slows down using your configured speed if the buffer drops too low (below `1.4s`, or `2.4s` on Swap+) to rebuild your safety buffer back to `2.0s` (`3.0s` on Swap+) before buffering occurs — with a wide calm zone at `1.0x` so speed never oscillates.
+  - Auto catch-up now tracks the lowest real buffer level over the last 3 seconds instead of reacting to brief segment spikes, fixing false speed-ups and buffer drain on Swap+ and standard-latency streams.
+  - Streams now start with a safer `1.5s` default startup buffer (up from `0.6s`) to avoid starting too close to empty while keeping channel switching fast (custom buffer values are untouched).
   - During classic Swap ad breaks, playback now stays at a steady `1.0x` speed (matching Swap+) instead of speeding up unnecessarily, and smoothly resumes once the ad ends.
 
 ### Install
