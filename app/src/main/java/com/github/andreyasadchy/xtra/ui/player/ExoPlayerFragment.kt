@@ -635,6 +635,7 @@ class ExoPlayerFragment : PlayerFragment() {
             bufferMs = bufferMs,
             latencyMs = latencyMs,
             playbackFloorMs = service.getConfiguredPlaybackBufferMs(),
+            swapPlusFloorBoosted = service.isSwapPlusBufferFloorBoosted(),
             userSpeed = player.playbackParameters.speed,
             liveAdjustedSpeed = service.liveAdjustedSpeed,
             liveSpeedClamped = service.liveSpeedClampedByBuffer,

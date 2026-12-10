@@ -228,8 +228,10 @@ class ExoPlayerService : BasePlaybackService() {
             .build()
     }
 
-    private fun createLiveConfiguration(): MediaItem.LiveConfiguration =
-        buildLiveConfiguration(this)
+    private fun createLiveConfiguration(isSecondary: Boolean = false): MediaItem.LiveConfiguration {
+        refreshCachedPlaybackBufferFloor()
+        return buildLiveConfiguration(this, swapPlusActiveOverride = if (isSecondary) false else swapPlusActiveForStream)
+    }
 
     @Volatile
     var liveAdjustedSpeed: Float = 1.0f
@@ -254,26 +256,59 @@ class ExoPlayerService : BasePlaybackService() {
     @Volatile
     private var hasReachedReadyForCurrentMedia: Boolean = false
 
+    @Volatile
+    private var cachedPlaybackBufferFloorMs: Long? = null
+
+    @Volatile
+    private var suppressRebufferUntilElapsedMs: Long = 0L
+
+    private fun refreshCachedPlaybackBufferFloor() {
+        cachedPlaybackBufferFloorMs = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
+    }
+
+    private fun markSuppressRebufferWindow(durationMs: Long = 3_500L) {
+        val until = android.os.SystemClock.elapsedRealtime() + durationMs
+        if (until > suppressRebufferUntilElapsedMs) {
+            suppressRebufferUntilElapsedMs = until
+        }
+    }
+
+    private fun shouldIgnoreRebufferEvent(): Boolean {
+        if (isAdBreakActive()) return true
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastUserSeekAt <= 1_500L) return true
+        if (now < suppressRebufferUntilElapsedMs) return true
+        return false
+    }
+
     fun getConfiguredPlaybackBufferMs(): Long {
         val raw = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
-        return resolveLiveAutoSpeedMinBufferUs(raw) / 1_000L
+        val swapPlusOn = type == STREAM && swapPlusActiveForStream && !isSwapping
+        return resolveLiveAutoSpeedMinBufferUs(raw, swapPlusActive = swapPlusOn) / 1_000L
+    }
+
+    fun isSwapPlusBufferFloorBoosted(): Boolean {
+        if (type != STREAM || !swapPlusActiveForStream || isSwapping) return false
+        val raw = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
+        return isSwapPlusBufferFloorApplied(raw, swapPlusActive = true)
     }
 
     fun getNetworkLibraryLabel(): String = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP) ?: C.OKHTTP
 
     private fun resetSessionTelemetry() {
+        refreshCachedPlaybackBufferFloor()
         liveAdjustedSpeed = 1.0f
         liveSpeedClampedByBuffer = false
         activeVideoDecoderName = null
         measuredMediaBitrateBps = 0L
         sessionRebufferCount = 0
         hasReachedReadyForCurrentMedia = false
+        suppressRebufferUntilElapsedMs = 0L
     }
 
-    private fun createLivePlaybackSpeedControl(): LivePlaybackSpeedControl {
+    private fun createLivePlaybackSpeedControl(isSecondary: Boolean = false): LivePlaybackSpeedControl {
         val delegate = DefaultLivePlaybackSpeedControl.Builder().build()
-        val configuredPlaybackMs = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
-        val minSafeBufferUs = resolveLiveAutoSpeedMinBufferUs(configuredPlaybackMs)
+        refreshCachedPlaybackBufferFloor()
         return object : LivePlaybackSpeedControl {
             override fun setLiveConfiguration(liveConfiguration: MediaItem.LiveConfiguration) {
                 delegate.setLiveConfiguration(liveConfiguration)
@@ -284,10 +319,12 @@ class ExoPlayerService : BasePlaybackService() {
             }
 
             override fun notifyRebuffer() {
+                if (!isSecondary && shouldIgnoreRebufferEvent()) return
                 delegate.notifyRebuffer()
             }
 
             override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float {
+                val isVisibleOwner = if (isSecondary) isSwapping else !isSwapping
                 val catchUp = liveCatchUpSpeed
                 if (catchUp > 1.02f) {
                     if (liveOffsetUs != androidx.media3.common.C.TIME_UNSET && liveOffsetUs <= 3_500_000L) {
@@ -298,32 +335,46 @@ class ExoPlayerService : BasePlaybackService() {
                                 player?.setPlaybackSpeed(1.0f)
                             }
                         }
-                        liveAdjustedSpeed = 1.0f
-                        liveSpeedClampedByBuffer = false
+                        if (isVisibleOwner) {
+                            liveAdjustedSpeed = 1.0f
+                            liveSpeedClampedByBuffer = false
+                        }
                         return 1.0f
                     }
                     if (bufferedDurationUs != androidx.media3.common.C.TIME_UNSET && bufferedDurationUs < 1_500_000L) {
-                        liveAdjustedSpeed = 1.0f
-                        liveSpeedClampedByBuffer = true
+                        if (isVisibleOwner) {
+                            liveAdjustedSpeed = 1.0f
+                            liveSpeedClampedByBuffer = true
+                        }
                         return 1.0f
                     }
-                    liveAdjustedSpeed = catchUp
-                    liveSpeedClampedByBuffer = false
+                    if (isVisibleOwner) {
+                        liveAdjustedSpeed = catchUp
+                        liveSpeedClampedByBuffer = false
+                    }
                     return catchUp
                 }
                 if (liveTimeShiftedBehindMs > 0L) {
-                    liveAdjustedSpeed = 1.0f
-                    liveSpeedClampedByBuffer = false
+                    if (isVisibleOwner) {
+                        liveAdjustedSpeed = 1.0f
+                        liveSpeedClampedByBuffer = false
+                    }
                     return 1.0f
                 }
                 val delegateSpeed = delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs)
+                val minSafeBufferUs = resolveLiveAutoSpeedMinBufferUs(
+                    playbackMs = cachedPlaybackBufferFloorMs,
+                    swapPlusActive = !isSecondary && swapPlusActiveForStream,
+                )
                 val finalSpeed = clampLiveAutoPlaybackSpeed(
                     delegateSpeed = delegateSpeed,
                     bufferedDurationUs = bufferedDurationUs,
                     minSafeBufferUs = minSafeBufferUs,
                 )
-                liveAdjustedSpeed = finalSpeed
-                liveSpeedClampedByBuffer = delegateSpeed > 1.0f && finalSpeed <= 1.0f && finalSpeed < delegateSpeed
+                if (isVisibleOwner) {
+                    liveAdjustedSpeed = finalSpeed
+                    liveSpeedClampedByBuffer = delegateSpeed > 1.0f && finalSpeed <= 1.0f && finalSpeed < delegateSpeed
+                }
                 return finalSpeed
             }
 
@@ -1116,7 +1167,7 @@ class ExoPlayerService : BasePlaybackService() {
                     } else if (playbackState == Player.STATE_BUFFERING &&
                         hasReachedReadyForCurrentMedia &&
                         player?.playWhenReady == true &&
-                        android.os.SystemClock.elapsedRealtime() - lastUserSeekAt > 1_500L
+                        !shouldIgnoreRebufferEvent()
                     ) {
                         sessionRebufferCount++
                     } else if (playbackState == Player.STATE_ENDED && type == STREAM) {
@@ -2591,6 +2642,7 @@ class ExoPlayerService : BasePlaybackService() {
     }
 
     fun changeQuality(selectedQuality: VideoQuality?) {
+        markSuppressRebufferWindow()
         val wasChatOnly = quality?.name == VideoQuality.CHAT_ONLY_QUALITY
         previousQuality = quality
         quality = selectedQuality
@@ -3040,7 +3092,7 @@ class ExoPlayerService : BasePlaybackService() {
                 setSeekForwardIncrementMs((prefs().getString(C.PLAYER_FORWARD, "10")?.toLongOrNull() ?: 10L).coerceIn(1L, 3600L) * 1000L)
                 setBandwidthMeter(createSecondaryBandwidthMeter(this@ExoPlayerService))
                 setTrackSelector(createTrackSelector())
-                setLivePlaybackSpeedControl(createLivePlaybackSpeedControl())
+                setLivePlaybackSpeedControl(createLivePlaybackSpeedControl(isSecondary = true))
             }.build()
             player.addListener(playerListener)
             player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
@@ -3323,7 +3375,7 @@ class ExoPlayerService : BasePlaybackService() {
                         MediaItem.Builder().apply {
                             setUri(url.toUri())
                             setMimeType(MimeTypes.APPLICATION_M3U8)
-                            setLiveConfiguration(createLiveConfiguration())
+                            setLiveConfiguration(createLiveConfiguration(isSecondary = true))
                         }.build()
                     )
                 )
@@ -3620,6 +3672,7 @@ class ExoPlayerService : BasePlaybackService() {
      */
     @Volatile
     private var shadowAdActive: Boolean = false
+    @Volatile
     private var swapPlusActiveForStream: Boolean = false
 
     fun getAdblockInfo(): AdblockInfo? {
@@ -3984,6 +4037,7 @@ class ExoPlayerService : BasePlaybackService() {
      * clearing any bandwidth/cap degradation accumulated while muted behind an ad without re-preparing the stream.
      */
     private fun restoreMainPlayerQualityAfterAd(player: ExoPlayer) {
+        markSuppressRebufferWindow()
         autoRaiseJob?.cancel()
         autoRaiseJob = null
         autoCapHeight = null
@@ -4201,6 +4255,7 @@ class ExoPlayerService : BasePlaybackService() {
     }
 
     private fun stopSecondaryPlayer(restoreMainPlayer: Boolean = true) {
+        markSuppressRebufferWindow()
         proxyMediaPlaylist = false
         videoSwapActive = false
         secondaryLoadJob?.cancel()
@@ -6172,7 +6227,10 @@ class ExoPlayerService : BasePlaybackService() {
         }
 
         /** Builds the live playback configuration from the user's preferences (shared by main player and PiP). */
-        fun buildLiveConfiguration(context: android.content.Context): MediaItem.LiveConfiguration =
+        fun buildLiveConfiguration(
+            context: android.content.Context,
+            swapPlusActiveOverride: Boolean? = null,
+        ): MediaItem.LiveConfiguration =
             MediaItem.LiveConfiguration.Builder().apply {
                 val prefs = context.prefs()
                 val rawMin = prefs.getString(C.PLAYER_LIVE_MIN_SPEED, "")?.trim()?.toFloatOrNull()
@@ -6194,17 +6252,51 @@ class ExoPlayerService : BasePlaybackService() {
                 safeMin?.let { setMinPlaybackSpeed(it) }
                 safeMax?.let { setMaxPlaybackSpeed(it) }
                 val rawTargetOffset = prefs.getString(C.PLAYER_LIVE_TARGET_OFFSET, "2000")?.trim()?.toLongOrNull()
-                val swapPlusActive = com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapPlusEnabled(context)
+                val swapPlusActive = swapPlusActiveOverride
+                    ?: com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isSwapPlusEnabled(context)
                 val preset = com.github.andreyasadchy.xtra.util.BufferPresets.resolvePreset(prefs)
-                val effectiveOffset = rawTargetOffset?.let {
-                    com.github.andreyasadchy.xtra.util.BufferPresets.effectiveLiveTargetOffsetMs(it, preset, swapPlusActive)
-                } ?: if (swapPlusActive && preset == com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_DEFAULT) {
-                    com.github.andreyasadchy.xtra.util.BufferPresets.SWAP_PLUS_DEFAULT_TARGET_OFFSET_MS
-                } else {
-                    null
-                }
-                effectiveOffset?.let { setTargetOffsetMs(it) }
+                val (targetOffsetMs, maxOffsetMs) = resolveLiveConfigOffsetsMs(
+                    rawTargetOffsetMs = rawTargetOffset,
+                    preset = preset,
+                    swapPlusActive = swapPlusActive,
+                    maxSpeed = safeMax,
+                )
+                targetOffsetMs?.let { setTargetOffsetMs(it) }
+                maxOffsetMs?.let { setMaxOffsetMs(it) }
             }.build()
+
+        /**
+         * Resolves `(targetOffsetMs, maxOffsetMs)` for Media3 `LiveConfiguration`.
+         * Default and Stability presets (no custom catch-up speed > 1.0x) leave `maxOffsetMs = null` (unchanged).
+         * When a user explicitly enables custom catch-up speed (> 1.0x), sets `maxOffsetMs = targetOffsetMs` so
+         * Media3's smoothed min-offset heuristic cannot silently drift the internal target to 5-6s on Twitch's
+         * 2-second HLS segments; when Swap+ is active, ensures at least 3000 ms for midroll splice headroom.
+         */
+        internal fun resolveLiveConfigOffsetsMs(
+            rawTargetOffsetMs: Long?,
+            preset: String,
+            swapPlusActive: Boolean,
+            maxSpeed: Float?,
+        ): Pair<Long?, Long?> {
+            val catchUpConfigured = maxSpeed != null && maxSpeed > 1.0f
+            val baseOffset = rawTargetOffsetMs?.let {
+                com.github.andreyasadchy.xtra.util.BufferPresets.effectiveLiveTargetOffsetMs(it, preset, swapPlusActive)
+            } ?: if (swapPlusActive && preset == com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_DEFAULT) {
+                com.github.andreyasadchy.xtra.util.BufferPresets.SWAP_PLUS_DEFAULT_TARGET_OFFSET_MS
+            } else {
+                null
+            }
+            if (!catchUpConfigured) {
+                return baseOffset to null
+            }
+            val targetForCatchUp = if (swapPlusActive) {
+                (baseOffset ?: com.github.andreyasadchy.xtra.util.BufferPresets.SWAP_PLUS_DEFAULT_TARGET_OFFSET_MS)
+                    .coerceAtLeast(com.github.andreyasadchy.xtra.util.BufferPresets.SWAP_PLUS_DEFAULT_TARGET_OFFSET_MS)
+            } else {
+                baseOffset
+            }
+            return targetForCatchUp to targetForCatchUp
+        }
 
         const val LIVE_AUTO_SPEED_MIN_FLOOR_MS = 1_000L
         const val LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS = 2_000L
@@ -6212,11 +6304,29 @@ class ExoPlayerService : BasePlaybackService() {
         /**
          * Resolves the minimum live buffer floor (µs) below which Media3 automatic catch-up acceleration (> 1.0x)
          * is clamped back to 1.0x. Uses the user's configured "Buffer for playback" (`player_buffer_playback`,
-         * 2000 ms by default), floored at 1000 ms so low/zero values cannot drain the live buffer.
+         * 2000 ms by default), floored at 1000 ms (or 3000 ms while Swap+ is active to protect midroll splices).
          */
-        internal fun resolveLiveAutoSpeedMinBufferUs(playbackMs: Long?): Long {
-            val ms = (playbackMs ?: LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS).coerceAtLeast(LIVE_AUTO_SPEED_MIN_FLOOR_MS)
-            return ms * 1_000L
+        internal fun resolveLiveAutoSpeedMinBufferUs(
+            playbackMs: Long?,
+            swapPlusActive: Boolean = false,
+        ): Long {
+            val baseMs = (playbackMs ?: LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS).coerceAtLeast(LIVE_AUTO_SPEED_MIN_FLOOR_MS)
+            val effectiveMs = if (swapPlusActive) {
+                maxOf(baseMs, com.github.andreyasadchy.xtra.util.BufferPresets.SWAP_PLUS_DEFAULT_TARGET_OFFSET_MS)
+            } else {
+                baseMs
+            }
+            return effectiveMs * 1_000L
+        }
+
+        /** True when Swap+ is actively lifting the live buffer floor above the user's configured playback buffer. */
+        internal fun isSwapPlusBufferFloorApplied(
+            playbackMs: Long?,
+            swapPlusActive: Boolean,
+        ): Boolean {
+            if (!swapPlusActive) return false
+            val baseMs = (playbackMs ?: LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS).coerceAtLeast(LIVE_AUTO_SPEED_MIN_FLOOR_MS)
+            return baseMs < com.github.andreyasadchy.xtra.util.BufferPresets.SWAP_PLUS_DEFAULT_TARGET_OFFSET_MS
         }
 
         /**

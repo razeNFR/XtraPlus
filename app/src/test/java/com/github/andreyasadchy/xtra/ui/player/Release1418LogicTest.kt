@@ -198,13 +198,55 @@ class Release1418LogicTest {
     }
 
     @Test
-    fun liveAutoSpeed_resolvesPlaybackBufferFloorWith1000msMinimum() {
+    fun liveAutoSpeed_resolvesPlaybackBufferFloorWith1000msMinimumAndSwapPlus3000ms() {
         assertEquals(2_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(null))
         assertEquals(2_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2000L))
         assertEquals(3_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(3000L))
         assertEquals(1_500_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(1500L))
         assertEquals(1_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(500L))
         assertEquals(1_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(0L))
+        // Swap+ lifts any floor below 3000 ms up to 3000 ms to preserve midroll splice headroom
+        assertEquals(3_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2000L, swapPlusActive = true))
+        assertEquals(3_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(null, swapPlusActive = true))
+        assertEquals(4_000_000L, ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(4000L, swapPlusActive = true))
+        assertTrue(ExoPlayerService.isSwapPlusBufferFloorApplied(2000L, swapPlusActive = true))
+        assertTrue(ExoPlayerService.isSwapPlusBufferFloorApplied(null, swapPlusActive = true))
+        assertEquals(false, ExoPlayerService.isSwapPlusBufferFloorApplied(3000L, swapPlusActive = true))
+        assertEquals(false, ExoPlayerService.isSwapPlusBufferFloorApplied(2000L, swapPlusActive = false))
+    }
+
+    @Test
+    fun liveConfigOffsets_leavesDefaultAndStabilityUntouchedAndCapsCustomCatchUp() {
+        // Default & Stability (no custom max speed): maxOffsetMs stays null (zero behavior change)
+        assertEquals(
+            2000L to null,
+            ExoPlayerService.resolveLiveConfigOffsetsMs(2000L, com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_DEFAULT, swapPlusActive = false, maxSpeed = null),
+        )
+        assertEquals(
+            3000L to null,
+            ExoPlayerService.resolveLiveConfigOffsetsMs(2000L, com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_DEFAULT, swapPlusActive = true, maxSpeed = null),
+        )
+        assertEquals(
+            4000L to null,
+            ExoPlayerService.resolveLiveConfigOffsetsMs(4000L, com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_STABILITY, swapPlusActive = true, maxSpeed = null),
+        )
+        assertEquals(
+            2000L to null,
+            ExoPlayerService.resolveLiveConfigOffsetsMs(2000L, com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_CUSTOM, swapPlusActive = false, maxSpeed = 1.0f),
+        )
+        // Custom catch-up speed (> 1.0x): maxOffsetMs prevents Media3 target drift, Swap+ lifts minimum to 3000 ms
+        assertEquals(
+            2000L to 2000L,
+            ExoPlayerService.resolveLiveConfigOffsetsMs(2000L, com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_CUSTOM, swapPlusActive = false, maxSpeed = 1.03f),
+        )
+        assertEquals(
+            3000L to 3000L,
+            ExoPlayerService.resolveLiveConfigOffsetsMs(2000L, com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_CUSTOM, swapPlusActive = true, maxSpeed = 1.03f),
+        )
+        assertEquals(
+            4500L to 4500L,
+            ExoPlayerService.resolveLiveConfigOffsetsMs(4500L, com.github.andreyasadchy.xtra.util.BufferPresets.PRESET_CUSTOM, swapPlusActive = true, maxSpeed = 1.03f),
+        )
     }
 
     @Test

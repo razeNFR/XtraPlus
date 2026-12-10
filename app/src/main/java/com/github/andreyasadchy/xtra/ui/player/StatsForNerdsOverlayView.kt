@@ -46,6 +46,7 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
         val bufferMs: Long = 0L,
         val latencyMs: Long? = null,
         val playbackFloorMs: Long = 2000L,
+        val swapPlusFloorBoosted: Boolean = false,
         val userSpeed: Float = 1f,
         val liveAdjustedSpeed: Float = 1f,
         val liveSpeedClamped: Boolean = false,
@@ -227,7 +228,8 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
         }
         appendColored(speedText, speedColor, bold = isAutoAdjusted || snapshot.liveSpeedClamped)
         if (snapshot.liveSpeedClamped) {
-            appendColored(" [guard]", COLOR_OK, bold = true)
+            val guardTag = if (snapshot.swapPlusFloorBoosted) " [guard Swap+]" else " [guard]"
+            appendColored(guardTag, COLOR_OK, bold = true)
         }
         appendColored(" · ", COLOR_MUTED)
         val rebufColor = if (snapshot.rebufferCount > 0) COLOR_ERR else COLOR_MUTED
@@ -271,6 +273,7 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
             bufferSec = bufSec,
             latencySec = if (snapshot.isLive) snapshot.latencyMs?.coerceAtLeast(0L)?.div(1000f) else null,
             floorSec = if (snapshot.isLive) snapshot.playbackFloorMs / 1000f else null,
+            swapPlusFloorBoosted = snapshot.isLive && snapshot.swapPlusFloorBoosted,
         )
     }
 
@@ -283,6 +286,7 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
         private var sampleCount = 0
         private var writeIndex = 0
         private var floorSec: Float? = null
+        private var swapPlusFloorBoosted = false
 
         private val bgRect = RectF()
         private val bufPath = Path()
@@ -327,6 +331,11 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
             textSize = 8f * density
             typeface = Typeface.MONOSPACE
         }
+        private val legendSwapPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xB394A3B8.toInt()
+            textSize = 7.5f * density
+            typeface = Typeface.MONOSPACE
+        }
         private val scalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0x99E2E8F0.toInt()
             textSize = 8f * density
@@ -338,6 +347,7 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
             sampleCount = 0
             writeIndex = 0
             floorSec = null
+            swapPlusFloorBoosted = false
             for (i in 0 until maxSamples) {
                 bufferSamples[i] = 0f
                 latencySamples[i] = -1f
@@ -345,12 +355,18 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
             invalidate()
         }
 
-        fun pushSample(bufferSec: Float, latencySec: Float?, floorSec: Float?) {
+        fun pushSample(
+            bufferSec: Float,
+            latencySec: Float?,
+            floorSec: Float?,
+            swapPlusFloorBoosted: Boolean = false,
+        ) {
             bufferSamples[writeIndex] = bufferSec.coerceAtLeast(0f)
             latencySamples[writeIndex] = latencySec?.coerceAtLeast(0f) ?: -1f
             writeIndex = (writeIndex + 1) % maxSamples
             if (sampleCount < maxSamples) sampleCount++
             this.floorSec = floorSec
+            this.swapPlusFloorBoosted = swapPlusFloorBoosted
             invalidate()
         }
 
@@ -435,6 +451,10 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
             canvas.drawText("Buf", padH, textY, legendBufPaint)
             if (hasLatency) {
                 canvas.drawText("Lat", padH + 22f * density, textY, legendLatPaint)
+                val fl = floorSec
+                if (swapPlusFloorBoosted && fl != null && fl > 0f) {
+                    canvas.drawText("Swap+ ≥${fl.roundToInt()}s", padH + 44f * density, textY, legendSwapPaint)
+                }
             }
             canvas.drawText("${yMax.roundToInt()}s", w - padH, textY, scalePaint)
         }
