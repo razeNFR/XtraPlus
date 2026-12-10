@@ -1,8 +1,12 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import com.github.andreyasadchy.xtra.ui.tv.computeHorizontalEdgeFadeSlices
+import com.github.andreyasadchy.xtra.ui.tv.computeTopEdgeFadeSlice
 import com.github.andreyasadchy.xtra.util.BufferPresets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,5 +35,160 @@ class Release1419LogicTest {
                 maxSpeed = null,
             ),
         )
+    }
+
+    @Test
+    fun topEdgeFadeSlice_skipsFocusedRowAndFadesOnlyPeekingTopRow() {
+        // Not scrolled -> zero Offscreen FBO anywhere
+        assertNull(
+            computeTopEdgeFadeSlice(
+                canScrollBackward = false,
+                itemVisualTop = 0f,
+                itemHeight = 300f,
+                fadePx = 72f,
+            )
+        )
+        // Focused stream row rests at peek = 56dp (112px > 72px fade band) -> zero Offscreen FBO!
+        assertNull(
+            computeTopEdgeFadeSlice(
+                canScrollBackward = true,
+                itemVisualTop = 112f,
+                itemHeight = 420f,
+                fadePx = 72f,
+            )
+        )
+        // Previous static row peeking 100px at the top -> exact fade slice over local [200..272]
+        val peeking = computeTopEdgeFadeSlice(
+            canScrollBackward = true,
+            itemVisualTop = -200f,
+            itemHeight = 300f,
+            fadePx = 72f,
+        )
+        assertNotNull(peeking)
+        assertEquals(200f, peeking!!.localStart, 0.01f)
+        assertEquals(272f, peeking.localEnd, 0.01f)
+        assertEquals(0f, peeking.alphaAtStart, 0.001f)
+        assertEquals(1f, peeking.alphaAtEnd, 0.001f)
+
+        // Row peeking only 36px into the top strip -> alpha 0 -> 0.5
+        val partial = computeTopEdgeFadeSlice(
+            canScrollBackward = true,
+            itemVisualTop = -264f,
+            itemHeight = 300f,
+            fadePx = 72f,
+        )
+        assertNotNull(partial)
+        assertEquals(264f, partial!!.localStart, 0.01f)
+        assertEquals(300f, partial.localEnd, 0.01f)
+        assertEquals(0f, partial.alphaAtStart, 0.001f)
+        assertEquals(0.5f, partial.alphaAtEnd, 0.001f)
+    }
+
+    @Test
+    fun horizontalEdgeFadeSlices_skipFocusedAndZoomedCardsWhileFadingEdgeCards() {
+        // First card (index 0) at scroll 0 with more cards off to the right (canScrollForward = true):
+        // Must have ZERO Offscreen FBO even when zoomed 2x!
+        val firstCard = computeHorizontalEdgeFadeSlices(
+            canScrollBackward = false,
+            canScrollForward = true,
+            itemVisualStart = 60f,
+            itemWidth = 540f,
+            viewportWidth = 1920f,
+            startFadePx = 112f,
+            endFadePx = 112f,
+        )
+        assertNull(firstCard.first)
+        assertNull(firstCard.second)
+
+        val zoomedFirstCard = computeHorizontalEdgeFadeSlices(
+            canScrollBackward = false,
+            canScrollForward = true,
+            itemVisualStart = 60f,
+            itemWidth = 1080f,
+            viewportWidth = 1920f,
+            startFadePx = 112f,
+            endFadePx = 112f,
+        )
+        assertNull(zoomedFirstCard.first)
+        assertNull(zoomedFirstCard.second)
+
+        // Middle focused card after scrolling right (PivotSpec keeps >= 12% = 230px from both edges):
+        val middleCard = computeHorizontalEdgeFadeSlices(
+            canScrollBackward = true,
+            canScrollForward = true,
+            itemVisualStart = 300f,
+            itemWidth = 540f,
+            viewportWidth = 1920f,
+            startFadePx = 112f,
+            endFadePx = 112f,
+        )
+        assertNull(middleCard.first)
+        assertNull(middleCard.second)
+
+        // Static sibling card sticking out past the right edge (x = 1780..2320, fade starts at 1808):
+        val rightEdgeCard = computeHorizontalEdgeFadeSlices(
+            canScrollBackward = false,
+            canScrollForward = true,
+            itemVisualStart = 1780f,
+            itemWidth = 540f,
+            viewportWidth = 1920f,
+            startFadePx = 112f,
+            endFadePx = 112f,
+        )
+        assertNull(rightEdgeCard.first)
+        assertNotNull(rightEdgeCard.second)
+        assertEquals(28f, rightEdgeCard.second!!.localStart, 0.01f)
+        assertEquals(140f, rightEdgeCard.second!!.localEnd, 0.01f)
+        assertEquals(1f, rightEdgeCard.second!!.alphaAtStart, 0.001f)
+        assertEquals(0f, rightEdgeCard.second!!.alphaAtEnd, 0.001f)
+
+        // Static sibling card peeking on the left edge (x = -400..140, fade band 0..112):
+        val leftEdgeCard = computeHorizontalEdgeFadeSlices(
+            canScrollBackward = true,
+            canScrollForward = true,
+            itemVisualStart = -400f,
+            itemWidth = 540f,
+            viewportWidth = 1920f,
+            startFadePx = 112f,
+            endFadePx = 112f,
+        )
+        assertNotNull(leftEdgeCard.first)
+        assertNull(leftEdgeCard.second)
+        assertEquals(400f, leftEdgeCard.first!!.localStart, 0.01f)
+        assertEquals(512f, leftEdgeCard.first!!.localEnd, 0.01f)
+        assertEquals(0f, leftEdgeCard.first!!.alphaAtStart, 0.001f)
+        assertEquals(1f, leftEdgeCard.first!!.alphaAtEnd, 0.001f)
+
+        // Active live preview card with skipFade = true never uses Offscreen even if touching an edge:
+        val skipped = computeHorizontalEdgeFadeSlices(
+            canScrollBackward = true,
+            canScrollForward = true,
+            itemVisualStart = 1780f,
+            itemWidth = 540f,
+            viewportWidth = 1920f,
+            startFadePx = 112f,
+            endFadePx = 112f,
+            skipFade = true,
+        )
+        assertNull(skipped.first)
+        assertNull(skipped.second)
+
+        // RTL layout: card sticking out past the logical end (visual left edge) fades on the left:
+        val rtlEndCard = computeHorizontalEdgeFadeSlices(
+            canScrollBackward = false,
+            canScrollForward = true,
+            itemVisualStart = 1780f,
+            itemWidth = 540f,
+            viewportWidth = 1920f,
+            startFadePx = 112f,
+            endFadePx = 112f,
+            isRtl = true,
+        )
+        assertNotNull(rtlEndCard.first)
+        assertNull(rtlEndCard.second)
+        assertEquals(400f, rtlEndCard.first!!.localStart, 0.01f)
+        assertEquals(512f, rtlEndCard.first!!.localEnd, 0.01f)
+        assertEquals(0f, rtlEndCard.first!!.alphaAtStart, 0.001f)
+        assertEquals(1f, rtlEndCard.first!!.alphaAtEnd, 0.001f)
     }
 }

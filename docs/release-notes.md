@@ -1,9 +1,10 @@
 # XtraPlus 1.4.19
 
 ### Fixes & Improvements
-- **Steady `1.0x` Playback During Classic Swap Ad Breaks**:
-  - When custom live catch-up speeds (e.g. `0.97` / `1.03`) are configured in *Settings → Player → Buffer*, the secondary backup player used during classic Swap ad breaks now stays locked at a steady `1.0x` speed (matching Swap+), avoiding unnecessary acceleration, clock-skew speed shifts, or extra buffering on temporary backup streams.
-  - Automatic buffer-driven catch-up resumes smoothly on the main player as soon as the ad break ends. Default and Stability presets remain completely unchanged.
+- **Smoother Live Previews on Android TV Home**:
+  - Fixed choppy or low-framerate live video previews on the Home screen (especially on lighter Android TV boxes like Mi Box and when preview zoom is enabled), bringing the same smooth playback as in the Following tab while keeping the exact same visual look.
+- **Smoother Playback During Swap Ad Breaks**:
+  - When custom live catch-up speeds are enabled in *Settings → Player → Buffer*, playback now stays at a steady `1.0x` speed during classic Swap ad breaks (matching Swap+) instead of speeding up unnecessarily, and smoothly resumes catching up once the ad ends. Default and Stability presets are unchanged.
 
 ### Install
 - **Direct APK**: Download the 1.4.19 APK below and install it over the previous version — your settings and account are kept.
