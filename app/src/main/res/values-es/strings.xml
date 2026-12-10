@@ -479,9 +479,9 @@
     <string name="buffer_for_playback_summary">Búfer necesario para iniciar reproducción (ms)</string>
     <string name="rebuffer_summary">Búfer necesario para reanudar reproducción después de agotarse (ms)</string>
     <string name="live_min_speed">Velocidad mínima del En vivo</string>
-    <string name="live_min_speed_summary">Velocidad máxima de reproducción (float)</string>
+    <string name="live_min_speed_summary">Velocidad mínima en directo como decimal (ej. 0.97). Vacío = velocidad fija 1.0x, sin ajuste automático.</string>
     <string name="live_max_speed">Velocidad máxima del En vivo</string>
-    <string name="live_max_speed_summary">Velocidad máxima de reproducción (float)</string>
+    <string name="live_max_speed_summary">Velocidad máxima en directo como decimal (ej. 1.03). Vacío = velocidad fija 1.0x, sin ajuste automático.</string>
     <string name="live_target_offset_summary">Desfase respecto al En vivo (ms)</string>
     <string name="hide_stream_previews">Ocultar las previas de las transmisiones</string>
     <string name="player_settings">Reproductor</string>
@@ -1634,7 +1634,8 @@
     <string name="tv_recover_vods_title">Recuperar VODs no listados</string>
     <string name="tv_recover_vods_loading">Obteniendo directos recientes…</string>
     <string name="tv_recover_vods_searching">Buscando en los servidores de Twitch…</string>
-    <string name="tv_recover_vods_empty">No se encontraron directos recientes para este canal.</string>
+    <string name="tv_recover_vods_empty">No se encontraron VODs ocultos ni no listados para este canal.</string>
     <string name="tv_recover_vods_not_found">Este VOD ya no está disponible en los servidores de Twitch.</string>
     <string name="tv_recover_vods_error">No se pudo conectar con el servicio de recuperación de VODs. Inténtalo más tarde.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (fija — sin ajuste automático)</string>
 </resources>

@@ -157,12 +157,21 @@ class ChannelVideosFragment : PagedListFragment(), Scrollable, Sortable, VideosS
         if (channelLogin != null) {
             sortBar.recoverVodsAction.visibility = View.VISIBLE
             sortBar.recoverVodsAction.setOnClickListener {
+                val loadedPublished = pagingAdapter.snapshot().items.map { v ->
+                    com.github.andreyasadchy.xtra.util.VodRecoveryHelper.PublishedVodRef(
+                        videoId = v.id,
+                        createdAtIso = v.createdAt,
+                        animatedPreviewUrl = v.animatedPreviewURL,
+                        thumbnailUrl = v.thumbnailURL,
+                    )
+                }
                 RecoverVodsDialog.show(
                     fragment = this,
                     channelId = args.channelId,
                     channelLogin = channelLogin,
                     channelName = args.channelName,
                     channelImage = args.channelImage,
+                    knownPublishedVods = loadedPublished,
                 )
             }
         } else {

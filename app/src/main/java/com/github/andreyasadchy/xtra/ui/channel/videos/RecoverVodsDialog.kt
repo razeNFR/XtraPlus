@@ -52,12 +52,17 @@ import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.ui.tv.SidePanel
 import com.github.andreyasadchy.xtra.ui.tv.TvColors
 import com.github.andreyasadchy.xtra.ui.tv.TvDialogs
+import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.VodRecoveryHelper
+import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -66,8 +71,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * On-demand dialog to browse recent tracked streams for a channel (via `api.vodvod.top`)
- * and recover unlisted VODs directly into XtraPlus's existing video player.
+ * On-demand dialog to browse recent tracked streams for a channel (via `api.vodvod.top`),
+ * exclude broadcasts already published on the channel's Videos tab, and recover unlisted VODs
+ * directly into XtraPlus's existing video player.
  * Uses a native Google TV [SidePanel] on Android TV and a Material [BottomSheetDialog] on Mobile.
  */
 object RecoverVodsDialog {
@@ -84,6 +90,7 @@ object RecoverVodsDialog {
         channelLogin: String,
         channelName: String?,
         channelImage: String?,
+        knownPublishedVods: List<VodRecoveryHelper.PublishedVodRef> = emptyList(),
     ) {
         val context = fragment.context ?: return
         val activity = fragment.activity as? MainActivity ?: return
@@ -91,7 +98,32 @@ object RecoverVodsDialog {
         if (login.isEmpty()) return
         val displayName = channelName?.takeIf { it.isNotBlank() } ?: login
         val isTv = context.resources.getBoolean(R.bool.isTv)
-        val okHttpClient = (context.applicationContext as XtraApp).xtraModule.okHttpClient.value
+        val appContext = context.applicationContext
+        val xtraModule = (appContext as XtraApp).xtraModule
+        val okHttpClient = xtraModule.okHttpClient.value
+
+        val fetchPublishedArchives: suspend () -> List<VodRecoveryHelper.PublishedVodRef> = {
+            runCatching {
+                val response = xtraModule.graphQLRepository.loadChannelVideos(
+                    networkLibrary = appContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                    headers = TwitchApiHelper.getGQLHeaders(appContext),
+                    channelLogin = login,
+                    type = "ARCHIVE",
+                    sort = "TIME",
+                    limit = 50,
+                    cursor = null,
+                )
+                response.data?.user?.videos?.edges.orEmpty().map { edge ->
+                    val node = edge.node
+                    VodRecoveryHelper.PublishedVodRef(
+                        videoId = node.id,
+                        createdAtIso = node.publishedAt,
+                        animatedPreviewUrl = node.animatedPreviewURL,
+                        thumbnailUrl = node.previewThumbnailURL,
+                    )
+                }
+            }.getOrDefault(emptyList())
+        }
 
         val launchRecoveredVod: (VodRecoveryHelper.RecoveredVodResult) -> Unit = { recovered ->
             val entry = recovered.entry
@@ -127,6 +159,8 @@ object RecoverVodsDialog {
                         isTv = true,
                         channelLogin = login,
                         okHttpClient = okHttpClient,
+                        knownPublishedVods = knownPublishedVods,
+                        fetchPublishedArchives = fetchPublishedArchives,
                         onRecovered = { result ->
                             dismiss()
                             launchRecoveredVod(result)
@@ -184,6 +218,8 @@ object RecoverVodsDialog {
                             isTv = false,
                             channelLogin = login,
                             okHttpClient = okHttpClient,
+                            knownPublishedVods = knownPublishedVods,
+                            fetchPublishedArchives = fetchPublishedArchives,
                             mobileAccent = Color(primaryInt),
                             mobileOnSurface = Color(onSurfaceInt),
                             mobileCardColor = Color(cardInt),
@@ -208,6 +244,8 @@ object RecoverVodsDialog {
         isTv: Boolean,
         channelLogin: String,
         okHttpClient: okhttp3.OkHttpClient,
+        knownPublishedVods: List<VodRecoveryHelper.PublishedVodRef>,
+        fetchPublishedArchives: suspend () -> List<VodRecoveryHelper.PublishedVodRef>,
         mobileAccent: Color = TvColors.accent,
         mobileOnSurface: Color = Color.White,
         mobileCardColor: Color = TvColors.item,
@@ -231,9 +269,20 @@ object RecoverVodsDialog {
         LaunchedEffect(channelLogin, fetchTrigger) {
             fetchState = FetchState.Loading
             statusBanner = null
-            val result = VodRecoveryHelper.fetchRecentStreams(okHttpClient, channelLogin)
+            val (result, fetchedPublished) = coroutineScope {
+                val streamsDeferred = async { VodRecoveryHelper.fetchRecentStreams(okHttpClient, channelLogin) }
+                val publishedDeferred = async { fetchPublishedArchives() }
+                streamsDeferred.await() to publishedDeferred.await()
+            }
+            val allPublished = if (fetchedPublished.isEmpty()) {
+                knownPublishedVods
+            } else {
+                knownPublishedVods + fetchedPublished
+            }
             fetchState = result.fold(
-                onSuccess = { FetchState.Ready(it) },
+                onSuccess = { entries ->
+                    FetchState.Ready(VodRecoveryHelper.filterUnlistedStreams(entries, allPublished))
+                },
                 onFailure = { FetchState.Error },
             )
         }

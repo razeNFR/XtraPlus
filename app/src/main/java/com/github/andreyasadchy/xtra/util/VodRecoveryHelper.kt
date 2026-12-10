@@ -96,6 +96,51 @@ object VodRecoveryHelper {
         val qualities: List<VideoQuality>,
     )
 
+    data class PublishedVodRef(
+        val videoId: String?,
+        val createdAtIso: String?,
+        val animatedPreviewUrl: String?,
+        val thumbnailUrl: String?,
+    )
+
+    /**
+     * Returns true when [entry] matches a VOD that is already publicly listed on the channel's Videos tab:
+     * first by exact `streamId` embedded inside Twitch's `animatedPreviewUrl` / `thumbnailUrl` (`_<streamId>_`),
+     * then by matching broadcast start timestamp within [timestampToleranceSec] seconds.
+     */
+    fun isPublishedVod(
+        entry: RecoveredStreamEntry,
+        publishedVods: Collection<PublishedVodRef>,
+        timestampToleranceSec: Long = 120L,
+    ): Boolean {
+        if (publishedVods.isEmpty()) return false
+        val idToken = "_${entry.streamId}_"
+        for (ref in publishedVods) {
+            if (!ref.videoId.isNullOrBlank() && ref.videoId.trim() == entry.streamId) {
+                return true
+            }
+            if (ref.animatedPreviewUrl?.contains(idToken) == true || ref.thumbnailUrl?.contains(idToken) == true) {
+                return true
+            }
+            val publishedEpoch = ref.createdAtIso?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { Instant.parseOrNull(it)?.epochSeconds }
+            if (publishedEpoch != null && kotlin.math.abs(publishedEpoch - entry.startEpochSec) <= timestampToleranceSec) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Filters out streams that are already published on the channel's Videos tab, keeping only unlisted/hidden VODs. */
+    fun filterUnlistedStreams(
+        entries: List<RecoveredStreamEntry>,
+        publishedVods: Collection<PublishedVodRef>,
+        timestampToleranceSec: Long = 120L,
+    ): List<RecoveredStreamEntry> {
+        if (publishedVods.isEmpty()) return entries
+        return entries.filterNot { isPublishedVod(it, publishedVods, timestampToleranceSec) }
+    }
+
     /**
      * Computes the 20-character lowercase hex SHA-1 prefix used by Twitch VOD CDN paths:
      * `sha1("<channel_login>_<stream_id>_<unix_epoch_seconds>")[0..19]`.

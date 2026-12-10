@@ -474,9 +474,9 @@
     <string name="buffer_for_playback_summary">Búfer necesario para iniciar a reprodución en milisegundos</string>
     <string name="rebuffer_summary">Búfer necesario para retomar a reprodución tras esgotarse en milisegundos</string>
     <string name="live_min_speed">Velocidade mínima en directo</string>
-    <string name="live_min_speed_summary">Velocidade mínima de reprodución para transmisións (valor decimal)</string>
+    <string name="live_min_speed_summary">Velocidade mínima en directo como decimal (ex. 0.97). Baleiro = velocidade fixa 1.0x, sen axuste automático.</string>
     <string name="live_max_speed">Velocidade máxima en directo</string>
-    <string name="live_max_speed_summary">Velocidade máxima de reprodución para transmisións (valor decimal)</string>
+    <string name="live_max_speed_summary">Velocidade máxima en directo como decimal (ex. 1.03). Baleiro = velocidade fixa 1.0x, sen axuste automático.</string>
     <string name="live_target_offset_summary">Desfase respecto ao bordo en directo en milisegundos</string>
     <string name="hide_stream_previews">Agochar previsualizacións das transmisións</string>
     <string name="player_settings">Reprodutor</string>
@@ -1629,7 +1629,8 @@
     <string name="tv_recover_vods_title">Recuperar VODs non listados</string>
     <string name="tv_recover_vods_loading">Obtendo emisións recentes…</string>
     <string name="tv_recover_vods_searching">Buscando nos servidores de Twitch…</string>
-    <string name="tv_recover_vods_empty">Non se atoparon emisións recentes para esta canle.</string>
+    <string name="tv_recover_vods_empty">Non se atoparon VODs ocultos ou non listados para esta canle.</string>
     <string name="tv_recover_vods_not_found">Este VOD xa non está dispoñible nos servidores de Twitch.</string>
     <string name="tv_recover_vods_error">Non se puido contactar co servizo de recuperación de VODs. Téntao de novo máis tarde.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (fixa — sen axuste automático)</string>
 </resources>

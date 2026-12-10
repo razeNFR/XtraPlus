@@ -475,9 +475,9 @@
     <string name="buffer_for_playback_summary">Oynatmayı başlatmak için gereken arabellek (milisaniye)</string>
     <string name="rebuffer_summary">Arabellek bittikten sonra oynatmaya devam etmek için gereken arabellek (milisaniye)</string>
     <string name="live_min_speed">Canlı minimum hız</string>
-    <string name="live_min_speed_summary">Yayınlar için minimum oynatma hızı (ondalık)</string>
+    <string name="live_min_speed_summary">Canlı yayın en düşük hızı (ondalık, örn. 0.97). Boş = sabit 1.0x hız, otomatik yakalama yok.</string>
     <string name="live_max_speed">Canlı maksimum hız</string>
-    <string name="live_max_speed_summary">Yayınlar için maksimum oynatma hızı (ondalık)</string>
+    <string name="live_max_speed_summary">Canlı yayın en yüksek hızı (ondalık, örn. 1.03). Boş = sabit 1.0x hız, otomatik yakalama yok.</string>
     <string name="live_target_offset_summary">Canlı sınırdan ofset (milisaniye)</string>
     <string name="hide_stream_previews">Yayın önizlemelerini gizle</string>
     <string name="player_settings">Oynatıcı</string>
@@ -1630,7 +1630,8 @@
     <string name="tv_recover_vods_title">Liste dışı VOD\'ları kurtar</string>
     <string name="tv_recover_vods_loading">Son yayınlar alınıyor…</string>
     <string name="tv_recover_vods_searching">Twitch sunucularında aranıyor…</string>
-    <string name="tv_recover_vods_empty">Bu kanal için yakın tarihli yayın bulunamadı.</string>
+    <string name="tv_recover_vods_empty">Bu kanal için gizli veya liste dışı VOD bulunamadı.</string>
     <string name="tv_recover_vods_not_found">Bu VOD artık Twitch sunucularında mevcut değil.</string>
     <string name="tv_recover_vods_error">VOD kurtarma hizmetine ulaşılamadı. Lütfen daha sonra tekrar deneyin.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (sabit — otomatik yakalama yok)</string>
 </resources>

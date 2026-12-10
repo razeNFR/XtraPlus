@@ -150,4 +150,98 @@ class Release1418LogicTest {
         assertNull(VodRecoveryHelper.formatDuration(0))
         assertNull(VodRecoveryHelper.formatDuration(null))
     }
+
+    @Test
+    fun vodRecovery_filtersOutAlreadyPublishedVodsByStreamIdOrTimestamp() {
+        val entries = listOf(
+            VodRecoveryHelper.RecoveredStreamEntry(
+                streamId = "316000001",
+                startTimeIso = "2026-12-09T20:00:00Z",
+                startEpochSec = 1796846400L,
+                title = "Published matched by preview URL",
+                durationSeconds = 3600,
+            ),
+            VodRecoveryHelper.RecoveredStreamEntry(
+                streamId = "316000002",
+                startTimeIso = "2026-12-08T18:00:00Z",
+                startEpochSec = 1796752800L,
+                title = "Published matched by timestamp tolerance",
+                durationSeconds = 5400,
+            ),
+            VodRecoveryHelper.RecoveredStreamEntry(
+                streamId = "316000003",
+                startTimeIso = "2026-12-07T15:00:00Z",
+                startEpochSec = 1796655600L,
+                title = "Actually unlisted VOD",
+                durationSeconds = 7200,
+            ),
+        )
+        val published = listOf(
+            VodRecoveryHelper.PublishedVodRef(
+                videoId = "2345678901",
+                createdAtIso = "2026-12-09T20:05:00Z",
+                animatedPreviewUrl = "https://d2nvs31859zcd8.cloudfront.net/0123456789abcdef0123_streamer_316000001_1796846400/storyboards/2345678901-strip-0.jpg",
+                thumbnailUrl = null,
+            ),
+            VodRecoveryHelper.PublishedVodRef(
+                videoId = "2345678902",
+                createdAtIso = "2026-12-08T18:00:45Z",
+                animatedPreviewUrl = null,
+                thumbnailUrl = null,
+            ),
+        )
+
+        val unlisted = VodRecoveryHelper.filterUnlistedStreams(entries, published)
+        assertEquals(1, unlisted.size)
+        assertEquals("316000003", unlisted[0].streamId)
+        assertEquals("Actually unlisted VOD", unlisted[0].title)
+    }
+
+    @Test
+    fun liveAutoSpeed_clampsAccelerationWhenBufferBelowFloor() {
+        assertEquals(
+            1.0f,
+            ExoPlayerService.clampLiveAutoPlaybackSpeed(
+                delegateSpeed = 1.03f,
+                bufferedDurationUs = 800_000L,
+            ),
+            0.0001f
+        )
+    }
+
+    @Test
+    fun liveAutoSpeed_allowsAccelerationWhenBufferHealthyAndPreservesSlowDown() {
+        assertEquals(
+            1.03f,
+            ExoPlayerService.clampLiveAutoPlaybackSpeed(
+                delegateSpeed = 1.03f,
+                bufferedDurationUs = 2_500_000L,
+            ),
+            0.0001f
+        )
+        assertEquals(
+            0.97f,
+            ExoPlayerService.clampLiveAutoPlaybackSpeed(
+                delegateSpeed = 0.97f,
+                bufferedDurationUs = 400_000L,
+            ),
+            0.0001f
+        )
+        assertEquals(
+            1.0f,
+            ExoPlayerService.clampLiveAutoPlaybackSpeed(
+                delegateSpeed = 1.0f,
+                bufferedDurationUs = 300_000L,
+            ),
+            0.0001f
+        )
+        assertEquals(
+            1.03f,
+            ExoPlayerService.clampLiveAutoPlaybackSpeed(
+                delegateSpeed = 1.03f,
+                bufferedDurationUs = androidx.media3.common.C.TIME_UNSET,
+            ),
+            0.0001f
+        )
+    }
 }

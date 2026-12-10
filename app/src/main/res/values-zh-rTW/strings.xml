@@ -474,9 +474,9 @@
     <string name="buffer_for_playback_summary">開始播放所需的緩衝（毫秒）</string>
     <string name="rebuffer_summary">用完緩衝之後恢復播放所需的緩衝（毫秒）</string>
     <string name="live_min_speed">實況最小速度</string>
-    <string name="live_min_speed_summary">串流實況最小速度（浮點數）</string>
+    <string name="live_min_speed_summary">直播最低播放速度（小數，如 0.97）。留空 = 固定 1.0x 速度，無自動追趕。</string>
     <string name="live_max_speed">實況最大速度</string>
-    <string name="live_max_speed_summary">串流實況最大速度（浮點數）</string>
+    <string name="live_max_speed_summary">直播最高播放速度（小數，如 1.03）。留空 = 固定 1.0x 速度，無自動追趕。</string>
     <string name="live_target_offset_summary">實況偏移量（毫秒）</string>
     <string name="hide_stream_previews">隱藏串流預覽</string>
     <string name="player_settings">播放器</string>
@@ -1629,7 +1629,8 @@
     <string name="tv_recover_vods_title">還原未公開的影片重播</string>
     <string name="tv_recover_vods_loading">正在取得最近的直播紀錄…</string>
     <string name="tv_recover_vods_searching">正在搜尋 Twitch 伺服器…</string>
-    <string name="tv_recover_vods_empty">找不到此頻道最近的直播紀錄。</string>
+    <string name="tv_recover_vods_empty">找不到此頻道的隱藏或未公開重播。</string>
     <string name="tv_recover_vods_not_found">此重播在 Twitch 伺服器上已無法存取。</string>
     <string name="tv_recover_vods_error">無法連線至重播還原服務，請稍後再試。</string>
+    <string name="tv_live_speed_empty_summary">1.0x（固定，無自動追趕）</string>
 </resources>

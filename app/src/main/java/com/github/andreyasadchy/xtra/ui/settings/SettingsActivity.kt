@@ -2217,6 +2217,13 @@ class SettingsActivity : AppCompatActivity() {
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.buffer_preferences, rootKey)
+            listOf(C.PLAYER_LIVE_MIN_SPEED, C.PLAYER_LIVE_MAX_SPEED).forEach { speedKey ->
+                findPreference<EditTextPreference>(speedKey)?.summaryProvider =
+                    Preference.SummaryProvider<EditTextPreference> { pref ->
+                        pref.text?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: getString(R.string.tv_live_speed_empty_summary)
+                    }
+            }
             findPreference<ListPreference>(C.PLAYER_BUFFER_PRESET)?.setOnPreferenceChangeListener { _, newValue ->
                 val chosen = newValue as? String ?: return@setOnPreferenceChangeListener false
                 BufferPresets.applyPreset(requireContext().prefs(), chosen)

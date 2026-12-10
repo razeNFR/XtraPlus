@@ -267,7 +267,10 @@ class ExoPlayerService : BasePlaybackService() {
                 if (liveTimeShiftedBehindMs > 0L) {
                     return 1.0f
                 }
-                return delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs)
+                return clampLiveAutoPlaybackSpeed(
+                    delegateSpeed = delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs),
+                    bufferedDurationUs = bufferedDurationUs,
+                )
             }
 
             override fun getTargetLiveOffsetUs(): Long = delegate.getTargetLiveOffsetUs()
@@ -6087,6 +6090,27 @@ class ExoPlayerService : BasePlaybackService() {
                 }
                 effectiveOffset?.let { setTargetOffsetMs(it) }
             }.build()
+
+        const val LIVE_AUTO_SPEED_MIN_BUFFER_US = 1_500_000L
+
+        /**
+         * Prevents Media3's automatic live catch-up acceleration (> 1.0x) from draining the live buffer
+         * down to 0 when actual buffered duration is already low (for users who configure custom live speeds).
+         * Fixed 1.0x playback (default/stability presets) and slow-downs (< 1.0x) are never altered.
+         */
+        internal fun clampLiveAutoPlaybackSpeed(
+            delegateSpeed: Float,
+            bufferedDurationUs: Long,
+            minSafeBufferUs: Long = LIVE_AUTO_SPEED_MIN_BUFFER_US,
+        ): Float {
+            if (delegateSpeed > 1.0f &&
+                bufferedDurationUs != androidx.media3.common.C.TIME_UNSET &&
+                bufferedDurationUs < minSafeBufferUs
+            ) {
+                return 1.0f
+            }
+            return delegateSpeed
+        }
 
         /** Builds the playlist URL of a [CustomProxy] for [channelLogin], appending Twitch query params when requested. */
         fun buildCustomProxyUrl(

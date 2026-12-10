@@ -2561,6 +2561,7 @@ class TvSettingsFragment : Fragment() {
                 when (key) {
                     C.PLAYER_REWIND -> valueBadge = context.getString(R.string.seconds_full, cur.ifBlank { "10" })
                     C.PLAYER_FORWARD -> valueBadge = context.getString(R.string.seconds_full, cur.ifBlank { "10" })
+                    C.PLAYER_LIVE_MIN_SPEED, C.PLAYER_LIVE_MAX_SPEED -> valueBadge = cur.ifBlank { context.getString(R.string.tv_live_speed_empty_summary) }
                     "update_check_frequency" -> summary = context.getString(R.string.update_check_frequency_summary, cur.ifBlank { "24" })
                     else -> if (cur.isNotBlank() && tokenMapping == null) valueBadge = cur
                 }

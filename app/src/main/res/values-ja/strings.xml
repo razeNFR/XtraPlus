@@ -474,9 +474,9 @@
     <string name="buffer_for_playback_summary">再生開始に必要なバッファ時間（ミリ秒）</string>
     <string name="rebuffer_summary">バッファ切れ後に再生を再開するために必要なバッファ時間（ミリ秒）</string>
     <string name="live_min_speed">ライブ最低速度</string>
-    <string name="live_min_speed_summary">floatでの配信の最小再生速度</string>
+    <string name="live_min_speed_summary">ライブ配信の最小再生速度（小数、例: 0.97）。空欄 = 1.0x固定（自動追いつきなし）。</string>
     <string name="live_max_speed">ライブ最大速度</string>
-    <string name="live_max_speed_summary">floatでの配信の最大再生速度</string>
+    <string name="live_max_speed_summary">ライブ配信の最大再生速度（小数、例: 1.03）。空欄 = 1.0x固定（自動追いつきなし）。</string>
     <string name="live_target_offset_summary">ライブ再生位置からの遅延時間（ミリ秒）</string>
     <string name="hide_stream_previews">配信のプレビューを非表示</string>
     <string name="player_settings">プレーヤー</string>
@@ -1629,7 +1629,8 @@
     <string name="tv_recover_vods_title">限定公開VODを復元</string>
     <string name="tv_recover_vods_loading">最近の配信を取得中…</string>
     <string name="tv_recover_vods_searching">Twitchサーバーを検索中…</string>
-    <string name="tv_recover_vods_empty">このチャンネルの最近の配信が見つかりませんでした。</string>
+    <string name="tv_recover_vods_empty">このチャンネルには非公開または限定公開のVODが見つかりませんでした。</string>
     <string name="tv_recover_vods_not_found">このVODはTwitchサーバー上で利用できなくなっています。</string>
     <string name="tv_recover_vods_error">VOD復元サービスに接続できませんでした。しばらくしてからもう一度お試しください。</string>
+    <string name="tv_live_speed_empty_summary">1.0x（固定・自動追いつきなし）</string>
 </resources>

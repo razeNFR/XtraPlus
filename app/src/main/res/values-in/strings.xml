@@ -475,9 +475,9 @@
     <string name="buffer_for_playback_summary">Buffer needed to start playback in milliseconds</string>
     <string name="rebuffer_summary">Buffer needed to resume playback after running out of buffer in milliseconds</string>
     <string name="live_min_speed">Live minimum speed</string>
-    <string name="live_min_speed_summary">Minimum playback speed for streams as float</string>
+    <string name="live_min_speed_summary">Kecepatan pemutaran siaran minimal (desimal, mis. 0.97). Kosong = kecepatan tetap 1.0x, tanpa penyesuaian otomatis.</string>
     <string name="live_max_speed">Live maximum speed</string>
-    <string name="live_max_speed_summary">Maximum playback speed for streams as float</string>
+    <string name="live_max_speed_summary">Kecepatan pemutaran siaran maksimal (desimal, mis. 1.03). Kosong = kecepatan tetap 1.0x, tanpa penyesuaian otomatis.</string>
     <string name="live_target_offset_summary">Offset from the live edge in milliseconds</string>
     <string name="hide_stream_previews">Hide stream previews</string>
     <string name="player_settings">Player</string>
@@ -1630,7 +1630,8 @@
     <string name="tv_recover_vods_title">Pulihkan VOD tidak terdaftar</string>
     <string name="tv_recover_vods_loading">Mengambil siaran terbaru…</string>
     <string name="tv_recover_vods_searching">Mencari di server Twitch…</string>
-    <string name="tv_recover_vods_empty">Tidak ada siaran terbaru yang ditemukan untuk saluran ini.</string>
+    <string name="tv_recover_vods_empty">Tidak ada VOD tersembunyi atau tidak terdaftar yang ditemukan untuk saluran ini.</string>
     <string name="tv_recover_vods_not_found">VOD ini sudah tidak tersedia di server Twitch.</string>
     <string name="tv_recover_vods_error">Tidak dapat menghubungi layanan pemulihan VOD. Silakan coba lagi nanti.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (tetap — tanpa kejar otomatis)</string>
 </resources>
