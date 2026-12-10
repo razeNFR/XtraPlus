@@ -93,6 +93,27 @@ class XtraModule(application: Application) {
         }.build()
     }
 
+    /**
+     * Dedicated isolated OkHttpClient for live stream requests (PlaybackAccessToken GQL, Usher v2,
+     * and live HLS playlists) when Client-Integrity is disabled:
+     * - CookieJar.NO_COOKIES (isolated from app session state)
+     * - Fixed User-Agent: okhttp/4.12.0
+     * - Strips Origin, Referer, X-Device-Id, and Client-Integrity headers
+     */
+    val streamOkHttpClient = lazy {
+        OkHttpClient.Builder().apply {
+            cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            dispatcher(okhttp3.Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = 16
+            })
+            addInterceptor(STREAM_HTTP_SANITIZER_INTERCEPTOR)
+            if (BuildConfig.DEBUG) {
+                addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BODY })
+            }
+        }.build()
+    }
+
     val json by lazy {
         Json { ignoreUnknownKeys = true }
     }
@@ -444,7 +465,7 @@ class XtraModule(application: Application) {
     }
 
     val graphQLRepository by lazy {
-        GraphQLRepository(httpEngine, cronetEngine, cronetExecutor, okHttpClient, json)
+        GraphQLRepository(httpEngine, cronetEngine, cronetExecutor, okHttpClient, json, streamOkHttpClient)
     }
 
     val helixRepository by lazy {
@@ -468,7 +489,7 @@ class XtraModule(application: Application) {
     }
 
     val playerRepository by lazy {
-        PlayerRepository(httpEngine, cronetEngine, cronetExecutor, okHttpClient, json, database.recentEmotes(), database.translatedChannels(), database.customProxies(), database.streamProxies(), database.videoSwap(), database.videoPositions(), database.playbackStates(), graphQLRepository, helixRepository)
+        PlayerRepository(httpEngine, cronetEngine, cronetExecutor, okHttpClient, json, database.recentEmotes(), database.translatedChannels(), database.customProxies(), database.streamProxies(), database.videoSwap(), database.videoPositions(), database.playbackStates(), graphQLRepository, helixRepository, streamOkHttpClient)
     }
 
     val recentSearchesRepository by lazy {
@@ -477,5 +498,22 @@ class XtraModule(application: Application) {
 
     val savedFiltersRepository by lazy {
         SavedFiltersRepository(database.savedFilters())
+    }
+
+    companion object {
+        const val STREAM_USER_AGENT = "okhttp/4.12.0"
+
+        internal fun sanitizeStreamRequest(request: okhttp3.Request): okhttp3.Request =
+            request.newBuilder()
+                .header("User-Agent", STREAM_USER_AGENT)
+                .removeHeader("Origin")
+                .removeHeader("Referer")
+                .removeHeader("X-Device-Id")
+                .removeHeader("Client-Integrity")
+                .build()
+
+        internal val STREAM_HTTP_SANITIZER_INTERCEPTOR = okhttp3.Interceptor { chain ->
+            chain.proceed(sanitizeStreamRequest(chain.request()))
+        }
     }
 }

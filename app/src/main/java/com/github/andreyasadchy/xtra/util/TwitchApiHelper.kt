@@ -243,6 +243,49 @@ object TwitchApiHelper {
         }
     }
 
+    /** Official Twitch Android mobile Client-ID used strictly for anonymous android stream playback token requests. */
+    const val ANDROID_STREAM_CLIENT_ID = "kd1unb4b3q4t58fwlpcbzcbnm76a8fp"
+
+    internal fun resolveAndroidStreamHeaders(
+        enableIntegrity: Boolean,
+        includeToken: Boolean,
+        defaultGqlHeaders: () -> Map<String, String>,
+    ): Map<String, String> {
+        if (!includeToken && !enableIntegrity) {
+            return mapOf(C.HEADER_CLIENT_ID to ANDROID_STREAM_CLIENT_ID)
+        }
+        val raw = defaultGqlHeaders()
+        if (!includeToken) {
+            return raw.filterKeys { !it.equals(C.HEADER_TOKEN, ignoreCase = true) }
+        }
+        // Guardrail: never pair GQL_TOKEN2 with ANDROID_STREAM_CLIENT_ID (would cause HTTP 401).
+        // Only use ANDROID_STREAM_CLIENT_ID when strictly anonymous (no Authorization token present) and !enableIntegrity.
+        if (!enableIntegrity && raw.entries.none { it.key.equals(C.HEADER_TOKEN, ignoreCase = true) && it.value.isNotBlank() }) {
+            return mapOf(C.HEADER_CLIENT_ID to ANDROID_STREAM_CLIENT_ID)
+        }
+        return raw
+    }
+
+    /**
+     * Headers for live stream `PlaybackAccessToken` requests:
+     * - `web` (or blank): uses web Client-ID (`kimne78...`) and optional web OAuth token (or integrity headers if enabled).
+     * - `android` / non-web: uses [ANDROID_STREAM_CLIENT_ID] strictly for anonymous requests (no `Authorization`),
+     *   and keeps `C.GQL_CLIENT_ID2` whenever `GQL_TOKEN2` is attached or `enableIntegrity` is enabled.
+     */
+    fun getStreamGQLHeaders(context: Context, platform: String?, includeToken: Boolean): Map<String, String> {
+        val isWeb = platform.isNullOrBlank() || platform.equals("web", ignoreCase = true)
+        if (isWeb) {
+            val raw = getGQLWebHeaders(context, includeToken)
+            return if (includeToken) raw else raw.filterKeys { !it.equals(C.HEADER_TOKEN, ignoreCase = true) }
+        }
+        val enableIntegrity = context.prefs().getBoolean(C.ENABLE_INTEGRITY, false)
+        return resolveAndroidStreamHeaders(
+            enableIntegrity = enableIntegrity,
+            includeToken = includeToken,
+            defaultGqlHeaders = { getGQLHeaders(context, includeToken) },
+        )
+    }
+
     /** True when the user is logged in to Twitch: "Recommended for you" is only offered then (the same order as the viewers otherwise). */
     fun isLoggedIn(context: Context): Boolean {
         return !getGQLHeaders(context, true)[C.HEADER_TOKEN].isNullOrBlank() ||

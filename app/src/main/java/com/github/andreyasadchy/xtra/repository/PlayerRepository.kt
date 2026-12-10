@@ -95,25 +95,34 @@ class PlayerRepository(
     private val playbackStatesDao: PlaybackStatesDao,
     private val graphQLRepository: GraphQLRepository,
     private val helixRepository: HelixRepository,
+    private val streamOkHttpClient: Lazy<OkHttpClient> = okHttpClient,
 ) {
 
     suspend fun loadStreamPlaylistUrl(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, platform: String?, playerType: String?, supportedCodecs: String?, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?, proxyTimeout: Int?, enableIntegrity: Boolean): String = withContext(Dispatchers.IO) {
+        val normalizedLogin = channelLogin.trim().lowercase(java.util.Locale.US)
         val platform = platform?.takeIf { it.isNotBlank() } ?: "web"
         val playerType = playerType?.takeIf { it.isNotBlank() } ?: "site"
-        val accessToken = loadStreamPlaybackAccessToken(context, networkLibrary, gqlHeaders, channelLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity).let { token ->
+        val accessToken = loadStreamPlaybackAccessToken(context, networkLibrary, gqlHeaders, normalizedLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity).let { token ->
             if (token.second?.contains("\"forbidden\":true") == true && !gqlHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
-                loadStreamPlaybackAccessToken(context, networkLibrary, gqlHeaders.filterNot { it.key == C.HEADER_TOKEN }, channelLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity)
+                val anonHeaders = gqlHeaders.filterNot { it.key.equals(C.HEADER_TOKEN, ignoreCase = true) }.let { stripped ->
+                    if (!enableIntegrity && platform.equals("android", ignoreCase = true)) {
+                        stripped + (C.HEADER_CLIENT_ID to com.github.andreyasadchy.xtra.util.TwitchApiHelper.ANDROID_STREAM_CLIENT_ID)
+                    } else {
+                        stripped
+                    }
+                }
+                loadStreamPlaybackAccessToken(context, networkLibrary, anonHeaders, normalizedLogin, platform, playerType, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword, proxyTimeout, enableIntegrity)
             } else token
         }
         val signature = accessToken.first
         val token = accessToken.second
-        "https://usher.ttvnw.net/api/v2/channel/hls/${channelLogin}.m3u8".toUri().buildUpon().apply {
+        "https://usher.ttvnw.net/api/v2/channel/hls/${normalizedLogin}.m3u8".toUri().buildUpon().apply {
             appendQueryParameter("allow_source", "true")
             appendQueryParameter("allow_audio_only", "true")
             appendQueryParameter("fast_bread", "true") // low latency
             appendQueryParameter("include_unavailable", "true")
             appendQueryParameter("multigroup_video", "false")
-            appendQueryParameter("p", Random.nextInt(9999999).toString())
+            appendQueryParameter("p", nextUsherRandomParam().toString())
             appendQueryParameter("platform", platform)
             appendQueryParameter("playlist_include_framerate", "true")
             signature?.let { appendQueryParameter("sig", it) }
@@ -125,18 +134,17 @@ class PlayerRepository(
     }
 
     private suspend fun loadStreamPlaybackAccessToken(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, platform: String, playerType: String, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?, proxyTimeout: Int?, enableIntegrity: Boolean): Pair<String?, String?> = withContext(Dispatchers.IO) {
-        val accessTokenHeaders = if (enableIntegrity) {
-            gqlHeaders
-        } else {
-            gqlHeaders.toMutableMap().apply {
-                put("X-Device-Id", Uuid.random().toHexString())
-            }
-        }
+        val normalizedLogin = channelLogin.trim().lowercase(java.util.Locale.US)
+        val accessTokenHeaders = sanitizeStreamTokenHeaders(gqlHeaders, enableIntegrity)
+        val baseOkHttpClient = if (enableIntegrity) okHttpClient.value else streamOkHttpClient.value
         val url = "https://gql.twitch.tv/gql"
-        val proxyRequestHeaders = accessTokenHeaders.filterKeys { it == C.HEADER_CLIENT_ID || it == "X-Device-Id" }
+        val proxyRequestHeaders = accessTokenHeaders.filterKeys {
+            it.equals(C.HEADER_CLIENT_ID, ignoreCase = true) ||
+                (enableIntegrity && it.equals("X-Device-Id", ignoreCase = true))
+        }
         try {
             val response = if (proxyPlaybackAccessToken && !proxyHost.isNullOrBlank() && proxyPort != null) {
-                val body = graphQLRepository.getPlaybackAccessTokenRequestBody(channelLogin, "", platform, playerType)
+                val body = graphQLRepository.getPlaybackAccessTokenRequestBody(normalizedLogin, "", platform, playerType)
                 when {
                     networkLibrary == C.HTTP_ENGINE && httpEngine.value != null -> @SuppressLint("NewApi") {
                         val proxyEngine = (context.applicationContext as com.github.andreyasadchy.xtra.XtraApp)
@@ -235,7 +243,7 @@ class PlayerRepository(
                         }
                     }
                     else -> {
-                        okHttpClient.value.newBuilder().apply {
+                        baseOkHttpClient.newBuilder().apply {
                             val proxyTimeout = proxyTimeout?.toLong() ?: 3000
                             connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
                             writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
@@ -263,9 +271,10 @@ class PlayerRepository(
                 graphQLRepository.loadPlaybackAccessToken(
                     networkLibrary = networkLibrary,
                     headers = accessTokenHeaders,
-                    login = channelLogin,
+                    login = normalizedLogin,
                     platform = platform,
                     playerType = playerType,
+                    useStreamClient = !enableIntegrity,
                 )
             }
             if (enableIntegrity) {
@@ -277,7 +286,7 @@ class PlayerRepository(
         } catch (e: Exception) {
             if (e.message == C.FAILED_INTEGRITY_CHECK) throw e
             val response = if (proxyPlaybackAccessToken && !proxyHost.isNullOrBlank() && proxyPort != null) {
-                val query = StreamPlaybackAccessTokenQuery(channelLogin, platform, playerType)
+                val query = StreamPlaybackAccessTokenQuery(normalizedLogin, platform, playerType)
                 val body = buildJsonString {
                     query.apply {
                         writeObject {
@@ -396,7 +405,7 @@ class PlayerRepository(
                         }
                     }
                     else -> {
-                        okHttpClient.value.newBuilder().apply {
+                        baseOkHttpClient.newBuilder().apply {
                             val proxyTimeout = proxyTimeout?.toLong() ?: 3000
                             connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
                             writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
@@ -426,9 +435,10 @@ class PlayerRepository(
                 graphQLRepository.loadQueryStreamPlaybackAccessToken(
                     networkLibrary = networkLibrary,
                     headers = accessTokenHeaders,
-                    login = channelLogin,
+                    login = normalizedLogin,
                     platform = platform,
                     playerType = playerType,
+                    useStreamClient = !enableIntegrity,
                 )
             }
             if (enableIntegrity) {
@@ -2199,5 +2209,21 @@ class PlayerRepository(
             "web" to "thunderdome",
             "web" to "popout",
         )
+
+        internal fun nextUsherRandomParam(random: Random = Random): Int =
+            random.nextInt(100_000, 10_000_000)
+
+        internal fun sanitizeStreamTokenHeaders(
+            gqlHeaders: Map<String, String>,
+            enableIntegrity: Boolean,
+        ): Map<String, String> {
+            if (enableIntegrity) return gqlHeaders
+            return gqlHeaders.filterKeys { key ->
+                !key.equals("X-Device-Id", ignoreCase = true) &&
+                    !key.equals("Client-Integrity", ignoreCase = true) &&
+                    !key.equals("Origin", ignoreCase = true) &&
+                    !key.equals("Referer", ignoreCase = true)
+            }
+        }
     }
 }

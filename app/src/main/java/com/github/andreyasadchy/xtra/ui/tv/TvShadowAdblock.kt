@@ -1819,7 +1819,7 @@ object TvShadowAdblock {
     private suspend fun refreshShadowVariantNow(appCtx: Context, state: ChannelState): Boolean {
         val url = state.shadowVariantUrl ?: return false
         val app = appCtx as? XtraApp ?: return false
-        val client = buildShadowHttpClient(app.xtraModule.okHttpClient.value)
+        val client = buildShadowHttpClient(appCtx, app.xtraModule)
         val text = withTimeoutOrNull(SHADOW_FAST_REFRESH_TIMEOUT_MS) {
             fetchText(client, url)
         } ?: return false
@@ -1837,7 +1837,7 @@ object TvShadowAdblock {
     private suspend fun warmShadowNow(appCtx: Context, state: ChannelState): Boolean {
         val app = appCtx as? XtraApp ?: return false
         val xtraModule = app.xtraModule
-        val client = buildShadowHttpClient(xtraModule.okHttpClient.value)
+        val client = buildShadowHttpClient(appCtx, xtraModule)
         val userCodecs = appCtx.prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264") ?: "av1,h265,h264"
         val primaryMeta = state.primaryVariantMeta
         val desiredFamily = if (state.forceH264) "avc1" else primaryMeta?.videoCodecFamily.orEmpty()
@@ -1864,7 +1864,7 @@ object TvShadowAdblock {
                             gqlHeaders = (if (platform == "web") {
                                 TwitchApiHelper.getGQLWebHeaders(appCtx, includeToken = false)
                             } else {
-                                TwitchApiHelper.getGQLHeaders(appCtx, includeToken = false)
+                                mapOf(C.HEADER_CLIENT_ID to TwitchApiHelper.ANDROID_STREAM_CLIENT_ID)
                             }).filterKeys { !it.equals(C.HEADER_TOKEN, ignoreCase = true) },
                             channelLogin = state.login,
                             platform = platform,
@@ -1950,7 +1950,7 @@ object TvShadowAdblock {
         if (state.refreshJob?.isActive == true) return
         state.refreshJob = scope.launch {
             val app = appCtx as? XtraApp ?: return@launch
-            val client = buildShadowHttpClient(app.xtraModule.okHttpClient.value)
+            val client = buildShadowHttpClient(appCtx, app.xtraModule)
             while (channels[state.login] === state) {
                 val now = SystemClock.elapsedRealtime()
                 val inHotWindow = now - state.lastPrimaryAdAtMs < SHADOW_HOT_WINDOW_MS
@@ -2021,7 +2021,7 @@ object TvShadowAdblock {
             if (candidate.url == state.shadowVariantUrl) return
             scope.launch {
                 val app = appCtx as? XtraApp ?: return@launch
-                val client = buildShadowHttpClient(app.xtraModule.okHttpClient.value)
+                val client = buildShadowHttpClient(appCtx, app.xtraModule)
                 val text = fetchText(client, candidate.url) ?: return@launch
                 val parsed = parseAndClassifyMediaPlaylist(candidate.url, text)
                 if (parsed.verdict == PlaylistVerdict.CLEAN) {
@@ -2065,8 +2065,12 @@ object TvShadowAdblock {
         )
     }
 
-    private fun buildShadowHttpClient(base: OkHttpClient): OkHttpClient =
-        base.newBuilder()
+    private fun buildShadowHttpClient(appCtx: Context, xtraModule: com.github.andreyasadchy.xtra.XtraModule): OkHttpClient =
+        (if (appCtx.prefs().getBoolean(C.ENABLE_INTEGRITY, false)) {
+            xtraModule.okHttpClient.value
+        } else {
+            xtraModule.streamOkHttpClient.value
+        }).newBuilder()
             .connectTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .callTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)

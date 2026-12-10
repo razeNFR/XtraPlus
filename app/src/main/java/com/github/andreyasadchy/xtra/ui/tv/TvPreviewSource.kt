@@ -164,11 +164,7 @@ object TvPreviewSource {
             xtraModule.playerRepository.loadStreamPlaylistUrl(
                 context = context,
                 networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                gqlHeaders = if (platform == "web") {
-                    TwitchApiHelper.getGQLWebHeaders(context, includeAccountToken)
-                } else {
-                    TwitchApiHelper.getGQLHeaders(context, includeAccountToken)
-                },
+                gqlHeaders = TwitchApiHelper.getStreamGQLHeaders(context, platform, includeAccountToken),
                 channelLogin = channelLogin,
                 platform = platform,
                 playerType = playerType,
@@ -185,6 +181,13 @@ object TvPreviewSource {
             null
         }
     }
+
+    private fun streamProbeClient(context: Context, xtraModule: com.github.andreyasadchy.xtra.XtraModule): okhttp3.OkHttpClient =
+        if (context.prefs().getBoolean(C.ENABLE_INTEGRITY, false)) {
+            xtraModule.okHttpClient.value
+        } else {
+            xtraModule.streamOkHttpClient.value
+        }
 
     private enum class ProbeResult {
         AD_FREE,
@@ -219,7 +222,7 @@ object TvPreviewSource {
         val app = context.applicationContext as XtraApp
         val xtraModule = app.xtraModule
         val prefs = context.prefs()
-        val client = xtraModule.okHttpClient.value
+        val client = streamProbeClient(context, xtraModule)
         val useCustomProxy = prefs.getBoolean(C.PLAYER_USE_CUSTOM_PROXY, false)
         val customProxyAdsOnly = useCustomProxy && prefs.getString(C.PLAYER_CUSTOM_PROXY_MODE, "0") == "1"
         val useStreamProxy = prefs.getBoolean(C.PLAYER_USE_STREAM_PROXY, false)
@@ -334,6 +337,7 @@ object TvPreviewSource {
     suspend fun findBackupPlaylist(context: Context, channelLogin: String): BackupPlaylist? {
         val xtraModule = (context.applicationContext as XtraApp).xtraModule
         val prefs = context.prefs()
+        val client = streamProbeClient(context, xtraModule)
         val codecs = prefs.getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264")
         val types = resolveSwapTypes(context, includeSiteTail = false)
         var fallback: String? = null
@@ -349,7 +353,7 @@ object TvPreviewSource {
             if (fallback == null) {
                 fallback = url
             }
-            if (!hasAds(xtraModule.okHttpClient.value, url)) {
+            if (!hasAds(client, url)) {
                 return BackupPlaylist(url = url, adFree = true)
             }
         }
@@ -366,7 +370,7 @@ object TvPreviewSource {
                 if (fallback == null) {
                     fallback = url
                 }
-                if (!hasAds(xtraModule.okHttpClient.value, url)) {
+                if (!hasAds(client, url)) {
                     return BackupPlaylist(url = url, adFree = true)
                 }
             }
@@ -380,7 +384,8 @@ object TvPreviewSource {
 
     /** True when the stream of this playlist plays an ad now. */
     suspend fun playlistHasAds(context: Context, multivariantUrl: String): Boolean {
-        return hasAds((context.applicationContext as XtraApp).xtraModule.okHttpClient.value, multivariantUrl)
+        val xtraModule = (context.applicationContext as XtraApp).xtraModule
+        return hasAds(streamProbeClient(context, xtraModule), multivariantUrl)
     }
 
     /** Looks at the media playlist of the lowest quality for the marks of an ad (VAFT does the same). */

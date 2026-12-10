@@ -918,10 +918,11 @@ class ExoPlayerService : BasePlaybackService() {
                                         }
                                     }
                                     responseCode == 403 && !useCustomProxy && !useStreamProxy && !swapPlusEmbedFallbackToSite &&
-                                        TvExperimentalAdblock.isSwapPlusEnabled(this@ExoPlayerService) -> {
-                                        // Swap+ primary playerType="embed" rejected with 403 -> fall back cleanly to "site"
+                                        (TvExperimentalAdblock.isSwapPlusEnabled(this@ExoPlayerService) ||
+                                            TvExperimentalAdblock.isSwapAdblockEnabled(this@ExoPlayerService)) -> {
+                                        // Primary playerType="embed" (Swap+) or "popout" (Swap) rejected with 403 -> fall back cleanly to "site"
                                         swapPlusEmbedFallbackToSite = true
-                                        android.util.Log.i("TvShadowAdblock", "Primary playerType=embed returned HTTP 403 on $login -> falling back to site")
+                                        android.util.Log.i("TvShadowAdblock", "Primary playerType returned HTTP 403 on $login -> falling back to site")
                                         liveRecoveryJob?.cancel()
                                         liveRecoveryJob = lifecycleScope.launch {
                                             if (generation == streamGeneration && !intentionalStopOrPause && !streamEnded) {
@@ -1944,8 +1945,13 @@ class ExoPlayerService : BasePlaybackService() {
                                         ) { proxyMainMediaPlaylist }
                                     }
                                     else -> {
+                                        val baseStreamClient = if (prefs().getBoolean(C.ENABLE_INTEGRITY, false)) {
+                                            xtraModule.okHttpClient.value
+                                        } else {
+                                            xtraModule.streamOkHttpClient.value
+                                        }
                                         val customProxyClient = if (customProxyUrl != null) {
-                                            xtraModule.okHttpClient.value.newBuilder().apply {
+                                            baseStreamClient.newBuilder().apply {
                                                 val proxyTimeout = proxyTimeout.toLong()
                                                 connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
                                                 writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
@@ -1953,7 +1959,7 @@ class ExoPlayerService : BasePlaybackService() {
                                             }.build()
                                         } else null
                                         val multivariantPlaylistProxyClient = if (proxyMultivariantPlaylist) {
-                                            xtraModule.okHttpClient.value.newBuilder().apply {
+                                            baseStreamClient.newBuilder().apply {
                                                 val proxyTimeout = proxyTimeout.toLong()
                                                 connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
                                                 writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
@@ -1969,7 +1975,7 @@ class ExoPlayerService : BasePlaybackService() {
                                             }.build()
                                         } else null
                                         val mediaPlaylistProxyClient = if (proxyMainMediaPlaylist) {
-                                            xtraModule.okHttpClient.value.newBuilder().apply {
+                                            baseStreamClient.newBuilder().apply {
                                                 val proxyTimeout = proxyTimeout.toLong()
                                                 connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
                                                 writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
@@ -1985,7 +1991,7 @@ class ExoPlayerService : BasePlaybackService() {
                                             }.build()
                                         } else null
                                         OkHttpDataSource.Factory(
-                                            xtraModule.okHttpClient.value,
+                                            baseStreamClient,
                                             customProxyClient,
                                             customProxyUrl,
                                             multivariantPlaylistProxyClient,
@@ -3040,7 +3046,12 @@ class ExoPlayerService : BasePlaybackService() {
                                         } else null
                                     }
                                     else -> {
-                                        xtraModule.okHttpClient.value.newCall(Request.Builder().url(playlistUrl).build()).executeAsync().use { response ->
+                                        val streamClient = if (prefs().getBoolean(C.ENABLE_INTEGRITY, false)) {
+                                            xtraModule.okHttpClient.value
+                                        } else {
+                                            xtraModule.streamOkHttpClient.value
+                                        }
+                                        streamClient.newCall(Request.Builder().url(playlistUrl).build()).executeAsync().use { response ->
                                             playlistStatusCode = response.code
                                             if (response.isSuccessful) {
                                                 response.body.string()
@@ -3162,8 +3173,13 @@ class ExoPlayerService : BasePlaybackService() {
                                     ) { this@ExoPlayerService.proxyMediaPlaylist }
                                 }
                                 else -> {
+                                    val baseStreamClient = if (prefs().getBoolean(C.ENABLE_INTEGRITY, false)) {
+                                        xtraModule.okHttpClient.value
+                                    } else {
+                                        xtraModule.streamOkHttpClient.value
+                                    }
                                     val mediaPlaylistProxyClient = if (proxyMediaPlaylist) {
-                                        xtraModule.okHttpClient.value.newBuilder().apply {
+                                        baseStreamClient.newBuilder().apply {
                                             val proxyTimeout = proxyTimeout.toLong()
                                             connectTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
                                             writeTimeout(proxyTimeout, TimeUnit.MILLISECONDS)
@@ -3179,7 +3195,7 @@ class ExoPlayerService : BasePlaybackService() {
                                         }.build()
                                     } else null
                                     OkHttpDataSource.Factory(
-                                        xtraModule.okHttpClient.value,
+                                        baseStreamClient,
                                         null,
                                         null,
                                         null,
@@ -6119,16 +6135,7 @@ class ExoPlayerService : BasePlaybackService() {
             includeAccountToken: Boolean = true,
         ): Map<String, String> {
             val includeToken = includeAccountToken && context.prefs().getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)
-            val raw = if (platform.isNullOrBlank() || platform == "web") {
-                TwitchApiHelper.getGQLWebHeaders(context, includeToken)
-            } else {
-                TwitchApiHelper.getGQLHeaders(context, includeToken)
-            }
-            return if (includeToken) {
-                raw
-            } else {
-                raw.filterKeys { !it.equals(C.HEADER_TOKEN, ignoreCase = true) }
-            }
+            return TwitchApiHelper.getStreamGQLHeaders(context, platform, includeToken)
         }
 
         /** Address of the playlist of a stream (access of Twitch included), with the settings of the player. Throws on failure. */
@@ -6141,6 +6148,14 @@ class ExoPlayerService : BasePlaybackService() {
             swapPlusActive -> "avc1"
             else -> configuredCodecs
         }
+
+        internal fun shouldFallbackPrimaryToSite(
+            swapPlusActive: Boolean,
+            swapAdblockEnabled: Boolean,
+            resolvedPlayerType: String?,
+        ): Boolean =
+            (swapPlusActive && resolvedPlayerType == "embed") ||
+                (!swapPlusActive && swapAdblockEnabled && resolvedPlayerType == "popout")
 
         suspend fun loadStreamPlaylistUrl(
             context: android.content.Context,
@@ -6160,6 +6175,7 @@ class ExoPlayerService : BasePlaybackService() {
             val enableIntegrity = prefs.getBoolean(C.ENABLE_INTEGRITY, false) && streamProxy == null
             val configuredPlayerType = prefs.getString(C.TOKEN_PLAYER_TYPE, "site")
             val swapPlusActive = allowSwapPlus && TvExperimentalAdblock.isSwapPlusEnabled(context) && streamProxy == null
+            val swapAdblockEnabled = TvExperimentalAdblock.isSwapAdblockEnabled(context)
             // Swap+ shadow streams are always H.264 (1080p max): request avc1 directly on 1st open so HEVC/1440p
             // channels never mismatch the shadow codec on pre-roll. Classic Swap, VOD, and Proxies remain untouched.
             val supportedCodecs = resolveSupportedCodecs(
@@ -6171,7 +6187,7 @@ class ExoPlayerService : BasePlaybackService() {
                 !playerTypeOverride.isNullOrBlank() -> playerTypeOverride
                 swapPlusActive && (configuredPlayerType.isNullOrBlank() || configuredPlayerType == "site") -> "embed"
                 // Classic Swap untouched: like VAFT, "popout" gets fewer ads than "site"
-                !swapPlusActive && TvExperimentalAdblock.isSwapAdblockEnabled(context) && (configuredPlayerType.isNullOrBlank() || configuredPlayerType == "site") -> "popout"
+                !swapPlusActive && swapAdblockEnabled && (configuredPlayerType.isNullOrBlank() || configuredPlayerType == "site") -> "popout"
                 else -> configuredPlayerType
             }
 
@@ -6192,17 +6208,17 @@ class ExoPlayerService : BasePlaybackService() {
                 enableIntegrity = enableIntegrity,
             )
 
-            if (swapPlusActive && resolvedPlayerType == "embed") {
+            if (shouldFallbackPrimaryToSite(swapPlusActive, swapAdblockEnabled, resolvedPlayerType)) {
                 val url = try {
-                    fetchWith("embed")
+                    fetchWith(resolvedPlayerType)
                 } catch (e: Exception) {
                     if (e.message == C.FAILED_INTEGRITY_CHECK) throw e
-                    android.util.Log.i("TvShadowAdblock", "Primary playerType=embed failed on $channelLogin (${e.message}) -> falling back to site")
+                    android.util.Log.i("TvShadowAdblock", "Primary playerType=$resolvedPlayerType failed on $channelLogin (${e.message}) -> falling back to site")
                     return fetchWith("site")
                 }
                 val tokenParam = runCatching { url.toUri().getQueryParameter("token") }.getOrNull()
                 if (tokenParam?.contains("\"forbidden\":true") == true) {
-                    android.util.Log.i("TvShadowAdblock", "Primary playerType=embed returned forbidden token on $channelLogin -> falling back to site")
+                    android.util.Log.i("TvShadowAdblock", "Primary playerType=$resolvedPlayerType returned forbidden token on $channelLogin -> falling back to site")
                     return fetchWith("site")
                 }
                 return url

@@ -139,9 +139,10 @@ class GraphQLRepository(
     private val cronetExecutor: Lazy<ExecutorService>,
     private val okHttpClient: Lazy<OkHttpClient>,
     private val json: Json,
+    private val streamOkHttpClient: Lazy<OkHttpClient> = okHttpClient,
 ) {
 
-    private suspend fun <T: Query.Data> sendQuery(networkLibrary: String?, headers: Map<String, String>, query: Query<T>): ApolloResponse<T> = withContext(Dispatchers.IO) {
+    private suspend fun <T: Query.Data> sendQuery(networkLibrary: String?, headers: Map<String, String>, query: Query<T>, useStreamClient: Boolean = false): ApolloResponse<T> = withContext(Dispatchers.IO) {
         val url = "https://gql.twitch.tv/gql"
         val body = buildJsonString {
             query.apply {
@@ -203,7 +204,8 @@ class GraphQLRepository(
                 }
             }
             else -> {
-                okHttpClient.value.newCall(Request.Builder().apply {
+                val client = if (useStreamClient) streamOkHttpClient.value else okHttpClient.value
+                client.newCall(Request.Builder().apply {
                     url(url)
                     headers(headers.toHeaders())
                     header("Content-Type", "application/json")
@@ -217,7 +219,7 @@ class GraphQLRepository(
         }
     }
 
-    private suspend fun sendPersistedQuery(networkLibrary: String?, headers: Map<String, String>, body: String): String = withContext(Dispatchers.IO) {
+    private suspend fun sendPersistedQuery(networkLibrary: String?, headers: Map<String, String>, body: String, useStreamClient: Boolean = false): String = withContext(Dispatchers.IO) {
         val url = "https://gql.twitch.tv/gql"
         when {
             networkLibrary == C.HTTP_ENGINE && httpEngine.value != null -> @SuppressLint("NewApi") {
@@ -263,7 +265,8 @@ class GraphQLRepository(
                 response.body.decodeToString()
             }
             else -> {
-                okHttpClient.value.newCall(Request.Builder().apply {
+                val client = if (useStreamClient) streamOkHttpClient.value else okHttpClient.value
+                client.newCall(Request.Builder().apply {
                     url(url)
                     headers(headers.toHeaders())
                     header("Content-Type", "application/json")
@@ -422,9 +425,9 @@ class GraphQLRepository(
         sendQuery(networkLibrary, headers, query)
     }
 
-    suspend fun loadQueryStreamPlaybackAccessToken(networkLibrary: String?, headers: Map<String, String>, login: String, platform: String, playerType: String): ApolloResponse<StreamPlaybackAccessTokenQuery.Data> = withContext(Dispatchers.IO) {
-        val query = StreamPlaybackAccessTokenQuery(login, platform, playerType)
-        sendQuery(networkLibrary, headers, query)
+    suspend fun loadQueryStreamPlaybackAccessToken(networkLibrary: String?, headers: Map<String, String>, login: String, platform: String, playerType: String, useStreamClient: Boolean = false): ApolloResponse<StreamPlaybackAccessTokenQuery.Data> = withContext(Dispatchers.IO) {
+        val query = StreamPlaybackAccessTokenQuery(login.trim().lowercase(java.util.Locale.US), platform, playerType)
+        sendQuery(networkLibrary, headers, query, useStreamClient = useStreamClient)
     }
 
     suspend fun loadQueryTag(networkLibrary: String?, headers: Map<String, String>, id: String): ApolloResponse<TagQuery.Data> = withContext(Dispatchers.IO) {
@@ -748,6 +751,7 @@ class GraphQLRepository(
     }
 
     fun getPlaybackAccessTokenRequestBody(login: String?, vodId: String?, platform: String?, playerType: String?): String {
+        val normalizedLogin = login?.trim()?.lowercase(java.util.Locale.US).orEmpty()
         return buildJsonObject {
             putJsonObject("extensions") {
                 putJsonObject("persistedQuery") {
@@ -757,8 +761,8 @@ class GraphQLRepository(
             }
             put("operationName", "PlaybackAccessToken")
             putJsonObject("variables") {
-                put("isLive", !login.isNullOrBlank())
-                put("login", login ?: "")
+                put("isLive", normalizedLogin.isNotEmpty())
+                put("login", normalizedLogin)
                 put("isVod", !vodId.isNullOrBlank())
                 put("vodID", vodId ?: "")
                 put("playerType", playerType)
@@ -767,9 +771,9 @@ class GraphQLRepository(
         }.toString()
     }
 
-    suspend fun loadPlaybackAccessToken(networkLibrary: String?, headers: Map<String, String>, login: String? = null, vodId: String? = null, platform: String?, playerType: String?): PlaybackAccessTokenResponse = withContext(Dispatchers.IO) {
+    suspend fun loadPlaybackAccessToken(networkLibrary: String?, headers: Map<String, String>, login: String? = null, vodId: String? = null, platform: String?, playerType: String?, useStreamClient: Boolean = false): PlaybackAccessTokenResponse = withContext(Dispatchers.IO) {
         val body = getPlaybackAccessTokenRequestBody(login, vodId, platform, playerType)
-        json.decodeFromString<PlaybackAccessTokenResponse>(sendPersistedQuery(networkLibrary, headers, body))
+        json.decodeFromString<PlaybackAccessTokenResponse>(sendPersistedQuery(networkLibrary, headers, body, useStreamClient = useStreamClient))
     }
 
     suspend fun loadClipUrls(networkLibrary: String?, headers: Map<String, String>, slug: String?, supportedCodecs: List<String>): ClipUrlsResponse = withContext(Dispatchers.IO) {
