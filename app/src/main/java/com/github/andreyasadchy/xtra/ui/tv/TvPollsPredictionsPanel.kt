@@ -95,6 +95,8 @@ object TvPollsPredictionsPanel {
         selfVotedPollChoicesFlow: MutableStateFlow<Map<String, String>>,
         onOptimisticPollUpdate: (Poll) -> Unit,
         onOptimisticPredictionUpdate: (Prediction) -> Unit,
+        isPredictionBannerVisible: Boolean = false,
+        onHidePredictionBanner: (() -> Unit)? = null,
     ) {
         val app = context.applicationContext as XtraApp
         val repo = app.xtraModule.graphQLRepository
@@ -579,6 +581,22 @@ object TvPollsPredictionsPanel {
                                             ).show()
                                         }
                                     }
+                                },
+                            )
+                        }
+                        var predBannerVisible by remember(currentPred.id) { mutableStateOf(isPredictionBannerVisible) }
+                        if (predBannerVisible && onHidePredictionBanner != null) {
+                            Spacer(Modifier.height(14.dp))
+                            ButtonRow(
+                                label = context.getString(R.string.tv_prediction_hide_banner),
+                                onClick = {
+                                    predBannerVisible = false
+                                    onHidePredictionBanner()
+                                    TvToast.makeText(
+                                        context,
+                                        context.getString(R.string.tv_prediction_banner_hidden),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 },
                             )
                         }

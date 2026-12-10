@@ -74,6 +74,9 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
     }
 
     private val sparklineView = BufferLatencySparklineView(context)
+    private var prevRenderedFrames = -1
+    private var prevSampleElapsedMs = 0L
+    private var lastMeasuredFps: Float? = null
 
     init {
         orientation = VERTICAL
@@ -105,10 +108,28 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
     }
 
     fun resetHistory() {
+        prevRenderedFrames = -1
+        prevSampleElapsedMs = 0L
+        lastMeasuredFps = null
         sparklineView.reset()
     }
 
     fun update(snapshot: Snapshot) {
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val computedFps = computeMeasuredFps(
+            prevRendered = prevRenderedFrames,
+            currentRendered = snapshot.renderedFrames,
+            prevElapsedMs = prevSampleElapsedMs,
+            currentElapsedMs = nowMs,
+        )
+        if (computedFps != null) {
+            lastMeasuredFps = computedFps
+        } else if (snapshot.renderedFrames < prevRenderedFrames) {
+            lastMeasuredFps = null
+        }
+        prevRenderedFrames = snapshot.renderedFrames
+        prevSampleElapsedMs = nowMs
+
         val ssb = SpannableStringBuilder()
 
         fun appendLabel(label: String) {
@@ -213,8 +234,19 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
         appendColored("${snapshot.rebufferCount} rebuf", rebufColor, bold = snapshot.rebufferCount > 0)
         ssb.append('\n')
 
-        // Line 5: Dropped / rendered frames
+        // Line 5: Real measured FPS + dropped / rendered frames
         appendLabel("Frames")
+        val fps = lastMeasuredFps
+        if (fps != null) {
+            val targetFps = snapshot.frameRate.takeIf { it >= 10f } ?: 30f
+            val fpsColor = when {
+                fps >= targetFps * 0.92f -> COLOR_OK
+                fps >= targetFps * 0.75f -> COLOR_WARN
+                else -> COLOR_ERR
+            }
+            appendColored(String.format(Locale.US, "%.1f fps", fps), fpsColor, bold = true)
+            appendColored(" · ", COLOR_MUTED)
+        }
         val dropColor = if (snapshot.droppedFrames > 0) COLOR_ERR else COLOR_VALUE
         appendColored("${snapshot.droppedFrames}", dropColor, bold = snapshot.droppedFrames > 0)
         appendColored(" / ${snapshot.renderedFrames} drop", COLOR_MUTED)
@@ -491,6 +523,23 @@ class StatsForNerdsOverlayView(context: Context) : LinearLayout(context) {
         /** Steps normalized overlay free-move fractions cleanly within `[0f, 1f]`. */
         fun stepFreePosition(xFrac: Float, yFrac: Float, dx: Float, dy: Float): Pair<Float, Float> {
             return clampFreePosition(xFrac + dx, yFrac + dy)
+        }
+
+        /**
+         * Computes real measured rendered FPS from two consecutive decoder counter samples.
+         * Returns null on first sample, counter resets, or invalid elapsed intervals (< 250ms).
+         */
+        fun computeMeasuredFps(
+            prevRendered: Int,
+            currentRendered: Int,
+            prevElapsedMs: Long,
+            currentElapsedMs: Long,
+        ): Float? {
+            if (prevRendered < 0 || currentRendered < prevRendered) return null
+            val dtMs = currentElapsedMs - prevElapsedMs
+            if (dtMs < 250L) return null
+            val deltaFrames = currentRendered - prevRendered
+            return ((deltaFrames.toFloat() * 1000f) / dtMs.toFloat()).coerceIn(0f, 240f)
         }
     }
 }

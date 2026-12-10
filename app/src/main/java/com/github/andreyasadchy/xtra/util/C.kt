@@ -434,6 +434,16 @@ object C {
     /** TV: automatically start the local Wi-Fi QR phone chat server when opening a live stream (default false). */
     const val TV_CHAT_QR_AUTO_START = "tv_chat_qr_auto_start"
 
+    const val CHAT_PREDICTIONS_MODE = "chat_predictions_mode"
+
+    /** In-chat prediction banner mode: 0 = Off, 1 = On (30s), 2 = On (full duration, default). */
+    fun getChatPredictionsMode(prefs: android.content.SharedPreferences): Int {
+        if (prefs.contains(CHAT_PREDICTIONS_MODE)) {
+            return prefs.getInt(CHAT_PREDICTIONS_MODE, 2).coerceIn(0, 2)
+        }
+        return if (prefs.getBoolean(CHAT_PREDICTIONS_SHOW, true)) 2 else 0
+    }
+
     fun getTvPredictionsPopupMode(prefs: android.content.SharedPreferences): Int {
         if (prefs.contains(TV_CHAT_PREDICTIONS_MODE)) {
             return prefs.getInt(TV_CHAT_PREDICTIONS_MODE, 0).coerceIn(0, 2)

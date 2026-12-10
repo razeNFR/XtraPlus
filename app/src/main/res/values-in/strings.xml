@@ -1637,4 +1637,7 @@
     <string name="tv_stats_on">Statistik · AKTIF</string>
     <string name="tv_stats_off">Statistik · NONAKTIF</string>
     <string name="tv_stats_mobile_move_hint">Seret statistik untuk memindahkan · Ketuk di sini untuk menyimpan</string>
+    <string name="tv_chat_predictions_in_chat">Prediksi (di obrolan)</string>
+    <string name="tv_prediction_hide_banner">Sembunyikan spanduk</string>
+    <string name="tv_prediction_banner_hidden">Spanduk prediksi disembunyikan</string>
 </resources>

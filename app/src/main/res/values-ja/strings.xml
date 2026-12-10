@@ -1636,4 +1636,7 @@
     <string name="tv_stats_on">統計情報 · オン</string>
     <string name="tv_stats_off">統計情報 · オフ</string>
     <string name="tv_stats_mobile_move_hint">統計をドラッグして移動 · ここをタップして保存</string>
+    <string name="tv_chat_predictions_in_chat">予想（チャット内）</string>
+    <string name="tv_prediction_hide_banner">バナーを非表示</string>
+    <string name="tv_prediction_banner_hidden">予想バナーを非表示にしました</string>
 </resources>

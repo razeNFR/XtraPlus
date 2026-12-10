@@ -2621,6 +2621,14 @@ class TvSettingsFragment : Fragment() {
                         )
                         valueBadge = labels.getOrElse(C.getTvPollsPopupMode(prefs)) { labels[0] }
                     }
+                    "chat_predictions_mode_pref" -> {
+                        val labels = listOf(
+                            context.getString(R.string.tv_chat_delay_off),
+                            context.getString(R.string.tv_chat_predictions_30s),
+                            context.getString(R.string.tv_chat_predictions_full),
+                        )
+                        valueBadge = labels.getOrElse(C.getChatPredictionsMode(prefs)) { labels[2] }
+                    }
                     "tv_chat_predictions_popup" -> {
                         val labels = listOf(
                             context.getString(R.string.tv_chat_delay_off),
@@ -2918,6 +2926,26 @@ class TvSettingsFragment : Fragment() {
                     selected = C.getTvPollsPopupMode(context.prefs()),
                 ) { idx ->
                     context.prefs().edit { putInt(C.TV_CHAT_POLLS_MODE, idx.coerceIn(0, 2)) }
+                    refreshStamp.intValue++
+                }
+            }
+            "chat_predictions_mode_pref" -> {
+                val options = listOf(
+                    context.getString(R.string.tv_chat_delay_off),
+                    context.getString(R.string.tv_chat_predictions_30s),
+                    context.getString(R.string.tv_chat_predictions_full),
+                )
+                TvDialogs.showChoices(
+                    context = context,
+                    title = item.title,
+                    options = options,
+                    selected = C.getChatPredictionsMode(context.prefs()),
+                ) { idx ->
+                    val mode = idx.coerceIn(0, 2)
+                    context.prefs().edit {
+                        putInt(C.CHAT_PREDICTIONS_MODE, mode)
+                        putBoolean(C.CHAT_PREDICTIONS_SHOW, mode != 0)
+                    }
                     refreshStamp.intValue++
                 }
             }

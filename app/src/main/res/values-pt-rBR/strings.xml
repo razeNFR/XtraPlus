@@ -1636,4 +1636,7 @@
     <string name="tv_stats_on">Estatísticas · LIG.</string>
     <string name="tv_stats_off">Estatísticas · DESL.</string>
     <string name="tv_stats_mobile_move_hint">Arraste as estatísticas para mover · Toque aqui para salvar</string>
+    <string name="tv_chat_predictions_in_chat">Palpites (no chat)</string>
+    <string name="tv_prediction_hide_banner">Ocultar banner</string>
+    <string name="tv_prediction_banner_hidden">Banner de palpite oculto</string>
 </resources>

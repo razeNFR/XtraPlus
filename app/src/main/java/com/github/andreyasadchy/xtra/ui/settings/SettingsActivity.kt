@@ -1868,6 +1868,32 @@ class SettingsActivity : AppCompatActivity() {
                     true
                 }
             }
+            findPreference<Preference>("chat_predictions_mode_pref")?.apply {
+                val labels = arrayOf(
+                    getString(R.string.tv_chat_delay_off),
+                    getString(R.string.tv_chat_predictions_30s),
+                    getString(R.string.tv_chat_predictions_full),
+                )
+                summary = labels.getOrElse(C.getChatPredictionsMode(requireContext().prefs())) { labels[2] }
+                setOnPreferenceClickListener {
+                    val current = C.getChatPredictionsMode(requireContext().prefs())
+                    requireContext().getAlertDialogBuilder()
+                        .setTitle(R.string.tv_chat_predictions_in_chat)
+                        .setSingleChoiceItems(labels, current) { dialog, which ->
+                            val mode = which.coerceIn(0, 2)
+                            requireContext().prefs().edit {
+                                putInt(C.CHAT_PREDICTIONS_MODE, mode)
+                                putBoolean(C.CHAT_PREDICTIONS_SHOW, mode != 0)
+                            }
+                            summary = labels[mode]
+                            (activity as? SettingsActivity)?.setResult()
+                            dialog.dismiss()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                    true
+                }
+            }
             findPreference<Preference>(C.CHAT_BLOCKED_USERS)?.apply {
                 summary = com.github.andreyasadchy.xtra.util.chat.ChatBlocklist.summary(requireContext())
                 setOnPreferenceClickListener {

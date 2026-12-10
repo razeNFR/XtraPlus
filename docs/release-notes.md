@@ -2,9 +2,12 @@
 
 ### New Features
 - **Redesigned Compact & Movable Stats for Nerds Overlay (TV & Mobile)**:
-  - Compact 6-line dark glass card featuring real-time **live catch-up speed** (`1.03x auto` / `0.97x auto` / `1.0x`, plus `[guard]` when the buffer safety floor kicks in), **`HW` / `SW` decoder badge**, measured bitrate, rebuffer counter, network library, and a lightweight **30-second live Buffer vs Latency sparkline** (with a dashed line at your *Buffer for playback* threshold).
+  - Compact 6-line dark glass card featuring a **real-time measured FPS counter**, real **live catch-up speed** (`1.03x auto` / `0.97x auto` / `1.0x`, plus `[guard]` when the buffer safety floor kicks in), **`HW` / `SW` decoder badge**, measured bitrate, rebuffer counter, network library, and a lightweight **30-second live Buffer vs Latency sparkline** (with a dashed line at your *Buffer for playback* threshold). Zero computation when closed.
   - **Persistent ON/OFF toggle**: the HUD Stats button now clearly shows an active ON indicator (accent tint + green dot + `ON` / `OFF` tooltip) and keeps the overlay enabled across channel switches, stream reopenings, and restarts until turned off.
-  - **Long-press Free Move**: long-press the Stats button in the player HUD to move the Stats card anywhere on screen (D-pad arrows + OK to save on Android TV, finger drag + tap pill to save on Mobile) with saved position persistence.
+  - **Edge-to-Edge Long-Press Free Move**: long-press the Stats button in the player HUD to move the Stats card anywhere on screen all the way to the screen edges (D-pad arrows + OK to save on Android TV, finger drag + tap pill to save on Mobile) with saved position persistence.
+- **In-Chat Prediction Display Limit & Quick Dismiss (TV & Mobile)**:
+  - New 3-mode **Predictions (in chat)** setting (*Off* / *On (30s)* / *On (full voting)* — defaults to full voting, unchanged by default) in *Settings → Chat* and inside the TV player's *Chat layout* panel so long 20-minute predictions no longer block the chat when set to 30s.
+  - Added a **Hide banner** button inside the TV player's *Polls & Predictions* panel to manually dismiss the current prediction banner both when chat is open and when chat is hidden (until the next prediction starts).
 - **On-Demand Unlisted VOD Recovery (TV & Mobile)**:
   - Open any channel's **Videos** tab and select **Recover VODs** (native header pill on Android TV, action button on the sort bar on Mobile) to list only unlisted/hidden broadcasts (VODs already published on the channel are automatically filtered out) via `vodvod.top` and play them directly in XtraPlus's video player.
   - Runs strictly on user demand with bounded parallel CDN checks and instant cancellation when closing or pressing Back, keeping idle CPU/RAM overhead at zero.

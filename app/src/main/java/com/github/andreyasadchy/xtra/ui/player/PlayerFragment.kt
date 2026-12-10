@@ -4964,10 +4964,13 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                 remove(C.CHAT_DELAY_SECONDS)
                                 remove(C.TV_CHAT_PREDICTIONS_POPUP)
                                 remove(C.TV_CHAT_PREDICTIONS_MODE)
+                                remove(C.CHAT_PREDICTIONS_MODE)
+                                remove(C.CHAT_PREDICTIONS_SHOW)
                                 remove(C.TV_CHAT_PINNED_MODE)
                                 remove(C.CHAT_SHARED_BADGES)
                             }
                             hideTvPredictionPopup()
+                            chatFragment?.refreshPredictionBannerMode()
                             chatFragment?.refreshPinnedBanner()
                             chatFragment?.applySizeModifier()
                             if (_binding != null) {
@@ -5330,6 +5333,27 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                     showTvPollPopup(autoHideMs = 30_000L)
                                 }
                             }
+                        }
+                        val chatPredMode = androidx.compose.runtime.remember {
+                            androidx.compose.runtime.mutableIntStateOf(C.getChatPredictionsMode(prefs))
+                        }
+                        com.github.andreyasadchy.xtra.ui.tv.SelectorRow(
+                            label = getString(R.string.tv_chat_predictions_in_chat),
+                            options = listOf(
+                                getString(R.string.tv_chat_delay_off),
+                                getString(R.string.tv_chat_predictions_30s),
+                                getString(R.string.tv_chat_predictions_full),
+                            ),
+                            selected = chatPredMode.intValue,
+                            icon = R.drawable.tv_ic_trending,
+                            compact = true,
+                        ) {
+                            chatPredMode.intValue = it
+                            prefs.edit {
+                                putInt(C.CHAT_PREDICTIONS_MODE, it)
+                                putBoolean(C.CHAT_PREDICTIONS_SHOW, it != 0)
+                            }
+                            chatFragment?.refreshPredictionBannerMode()
                         }
                         val predPopup = androidx.compose.runtime.remember {
                             androidx.compose.runtime.mutableIntStateOf(C.getTvPredictionsPopupMode(prefs))
@@ -7913,6 +7937,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private var tvPredictionSeconds: Int? = null
     private var tvPredictionStartShownId: String? = null
     private var tvPredictionEndShownId: String? = null
+    private var tvPredictionDismissedId: String? = null
     private val tvPredictionHideRunnable = Runnable { hideTvPredictionPopup() }
     private var tvPollView: TextView? = null
     private var tvPollCurrent: com.github.andreyasadchy.xtra.model.chat.Poll? = null
@@ -8546,6 +8571,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         tvActivePollSeconds.value = null
         tvActivePrediction.value = null
         tvActivePredictionSeconds.value = null
+        tvPredictionDismissedId = null
         tvSelfBetOutcomeId.value = null
         tvSelfBetPoints.value = 0
         tvLiveEventsTickerJob?.cancel()
@@ -8697,6 +8723,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             )
             return
         }
+        val bannerVisible = (chatFragment?.isPredictionBannerVisible() == true) ||
+            (tvPredictionView?.isVisible == true)
         com.github.andreyasadchy.xtra.ui.tv.TvPollsPredictionsPanel.show(
             context = ctx,
             channelLogin = clogin,
@@ -8709,6 +8737,16 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             selfVotedPollChoicesFlow = tvSelfVotedPollChoices,
             onOptimisticPollUpdate = onPoll,
             onOptimisticPredictionUpdate = onPred,
+            isPredictionBannerVisible = bannerVisible,
+            onHidePredictionBanner = {
+                val activeId = tvActivePrediction.value?.let { it.id ?: it.title }
+                    ?: tvPredictionCurrent?.let { it.id ?: it.title }
+                if (activeId != null) {
+                    tvPredictionDismissedId = activeId
+                }
+                chatFragment?.hidePredictionBannerManually()
+                hideTvPredictionPopup()
+            },
         )
     }
 
@@ -8878,6 +8916,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     tvSelfBetOutcomeId.value = null
                     tvSelfBetPoints.value = 0
                 }
+                val predKey = prediction.id ?: prediction.title
+                if (prediction.status == "ACTIVE" && predKey != null && predKey != tvPredictionDismissedId) {
+                    tvPredictionDismissedId = null
+                }
                 tvActivePrediction.value = prediction
                 if (prediction.status == "LOCKED") {
                     tvActivePredictionSeconds.value = null
@@ -8900,6 +8942,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         val predId = prediction.id ?: prediction.title ?: return
         when (prediction.status) {
             "ACTIVE" -> {
+                if (tvPredictionDismissedId == predId) {
+                    hideTvPredictionPopup()
+                    return
+                }
                 if (predMode == 2) {
                     tvPredictionStartShownId = predId
                     tvPredictionEndShownId = null
@@ -8946,7 +8992,14 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         if (clearActive) {
             tvActivePrediction.value = null
             tvActivePredictionSeconds.value = null
+            tvPredictionDismissedId = null
             syncTvPollsPredictionsButton()
+        } else {
+            val activeId = tvActivePrediction.value?.let { it.id ?: it.title }
+                ?: tvPredictionCurrent?.let { it.id ?: it.title }
+            if (activeId != null) {
+                tvPredictionDismissedId = activeId
+            }
         }
         hideTvPredictionPopup()
     }
@@ -9504,19 +9557,16 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             )
             val positionNow = {
                 if (_binding != null && tvStatsView === stats && stats.parent === b.slidingLayout) {
-                    val density = resources.displayMetrics.density
-                    val marginH = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_horizontal) else (8f * density).toInt()
-                    val marginV = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_vertical) else (8f * density).toInt()
                     val containerW = b.slidingLayout.width
                     val containerH = b.slidingLayout.height
                     val viewW = stats.width.takeIf { it > 0 } ?: stats.measuredWidth
                     val viewH = stats.height.takeIf { it > 0 } ?: stats.measuredHeight
                     if (containerW > 0 && containerH > 0 && viewW > 0 && viewH > 0) {
-                        val maxLeft = (containerW - viewW - marginH * 2).coerceAtLeast(0)
-                        val maxTop = (containerH - viewH - marginV * 2).coerceAtLeast(0)
+                        val maxLeft = (containerW - viewW).coerceAtLeast(0)
+                        val maxTop = (containerH - viewH).coerceAtLeast(0)
                         val lp = stats.layoutParams as FrameLayout.LayoutParams
-                        val targetLeft = marginH + (xFrac * maxLeft).toInt()
-                        val targetTop = marginV + (yFrac * maxTop).toInt()
+                        val targetLeft = (xFrac * maxLeft).toInt()
+                        val targetTop = (yFrac * maxTop).toInt()
                         if (lp.leftMargin != targetLeft || lp.topMargin != targetTop || lp.gravity != (Gravity.TOP or Gravity.START)) {
                             lp.gravity = Gravity.TOP or Gravity.START
                             lp.leftMargin = targetLeft
@@ -9598,9 +9648,6 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         syncStatsOverlayFromPrefs(resetHistory = false)
         val stats = ensureStatsOverlayView()
 
-        val density = resources.displayMetrics.density
-        val marginH = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_horizontal) else (8f * density).toInt()
-        val marginV = if (isTv) resources.getDimensionPixelSize(R.dimen.tv_overscan_vertical) else (8f * density).toInt()
         val containerW = b.slidingLayout.width
         val containerH = b.slidingLayout.height
         val (initX, initY) = if (stats.isVisible && stats.width > 0 && stats.height > 0 && containerW > 0 && containerH > 0) {
@@ -9608,10 +9655,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             val rootLoc = IntArray(2)
             stats.getLocationInWindow(statsLoc)
             b.slidingLayout.getLocationInWindow(rootLoc)
-            val relLeft = (statsLoc[0] - rootLoc[0] - marginH).coerceAtLeast(0)
-            val relTop = (statsLoc[1] - rootLoc[1] - marginV).coerceAtLeast(0)
-            val maxLeft = (containerW - stats.width - marginH * 2).coerceAtLeast(1)
-            val maxTop = (containerH - stats.height - marginV * 2).coerceAtLeast(1)
+            val relLeft = (statsLoc[0] - rootLoc[0]).coerceAtLeast(0)
+            val relTop = (statsLoc[1] - rootLoc[1]).coerceAtLeast(0)
+            val maxLeft = (containerW - stats.width).coerceAtLeast(1)
+            val maxTop = (containerH - stats.height).coerceAtLeast(1)
             StatsForNerdsOverlayView.clampFreePosition(
                 relLeft.toFloat() / maxLeft.toFloat(),
                 relTop.toFloat() / maxTop.toFloat(),
@@ -9649,8 +9696,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 if (!tvStatsFreeMoving) return@setOnTouchListener false
                 val cw = b.slidingLayout.width
                 val ch = b.slidingLayout.height
-                val maxL = (cw - v.width - marginH * 2).coerceAtLeast(1)
-                val maxT = (ch - v.height - marginV * 2).coerceAtLeast(1)
+                val maxL = (cw - v.width).coerceAtLeast(1)
+                val maxT = (ch - v.height).coerceAtLeast(1)
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downRawX = ev.rawX

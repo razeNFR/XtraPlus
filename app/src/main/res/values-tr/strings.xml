@@ -1637,4 +1637,7 @@
     <string name="tv_stats_on">İstatistikler · AÇIK</string>
     <string name="tv_stats_off">İstatistikler · KAPALI</string>
     <string name="tv_stats_mobile_move_hint">Taşımak için istatistikleri sürükleyin · Kaydetmek için dokunun</string>
+    <string name="tv_chat_predictions_in_chat">Tahminler (sohbette)</string>
+    <string name="tv_prediction_hide_banner">Afişi gizle</string>
+    <string name="tv_prediction_banner_hidden">Tahmin afişi gizlendi</string>
 </resources>

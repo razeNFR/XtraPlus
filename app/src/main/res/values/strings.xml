@@ -1657,4 +1657,7 @@
     <string name="tv_stats_on">Stats · ON</string>
     <string name="tv_stats_off">Stats · OFF</string>
     <string name="tv_stats_mobile_move_hint">Drag stats to move · Tap here to save</string>
+    <string name="tv_chat_predictions_in_chat">Predictions (in chat)</string>
+    <string name="tv_prediction_hide_banner">Hide banner</string>
+    <string name="tv_prediction_banner_hidden">Prediction banner hidden</string>
 </resources>

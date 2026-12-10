@@ -1636,4 +1636,7 @@
     <string name="tv_stats_on">Статистика · ВКЛ</string>
     <string name="tv_stats_off">Статистика · ВЫКЛ</string>
     <string name="tv_stats_mobile_move_hint">Перетащите статистику · Нажмите здесь, чтобы сохранить</string>
+    <string name="tv_chat_predictions_in_chat">Прогнозы (в чате)</string>
+    <string name="tv_prediction_hide_banner">Скрыть баннер</string>
+    <string name="tv_prediction_banner_hidden">Баннер прогноза скрыт</string>
 </resources>

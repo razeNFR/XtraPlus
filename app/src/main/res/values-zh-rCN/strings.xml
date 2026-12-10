@@ -1636,4 +1636,7 @@
     <string name="tv_stats_on">统计信息 · 开</string>
     <string name="tv_stats_off">统计信息 · 关</string>
     <string name="tv_stats_mobile_move_hint">拖动统计信息以移动 · 点击此处保存</string>
+    <string name="tv_chat_predictions_in_chat">竞猜（聊天内）</string>
+    <string name="tv_prediction_hide_banner">隐藏横幅</string>
+    <string name="tv_prediction_banner_hidden">已隐藏竞猜横幅</string>
 </resources>

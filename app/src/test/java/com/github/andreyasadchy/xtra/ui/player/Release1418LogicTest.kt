@@ -302,4 +302,13 @@ class Release1418LogicTest {
         assertEquals(0.5f to 0.25f, StatsForNerdsOverlayView.stepFreePosition(0.4f, 0.3f, 0.1f, -0.05f))
         assertEquals(1f to 0f, StatsForNerdsOverlayView.stepFreePosition(0.99f, 0.01f, 0.05f, -0.05f))
     }
+
+    @Test
+    fun statsOverlay_computesRealMeasuredFpsSafely() {
+        assertNull(StatsForNerdsOverlayView.computeMeasuredFps(-1, 60, 0L, 1000L))
+        assertNull(StatsForNerdsOverlayView.computeMeasuredFps(100, 50, 1000L, 2000L))
+        assertNull(StatsForNerdsOverlayView.computeMeasuredFps(100, 110, 1000L, 1100L))
+        assertEquals(60.0f, StatsForNerdsOverlayView.computeMeasuredFps(120, 180, 1000L, 2000L)!!, 0.01f)
+        assertEquals(29.85f, StatsForNerdsOverlayView.computeMeasuredFps(100, 130, 1000L, 2005L)!!, 0.05f)
+    }
 }
