@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">Chat en pause · ▲▼ Sélectionner · OK Répondre · Retour Quitter</string>
     <string name="tv_chat_reply_login_required">Connectez-vous à Twitch pour répondre dans le chat</string>
     <string name="tv_buffer_warning_title">Paramètres avancés</string>
-    <string name="tv_buffer_warning_summary">Seuls les profils Par défaut et Stabilité sont recommandés. Le mode Personnalisé est à vos risques et périls (risque de buffering ou de coupures) et ne fait l\'objet d\'aucun support.</string>
+    <string name="tv_buffer_warning_summary">Seuls les profils Par défaut, Basse latence et Stabilité sont recommandés. Le mode Personnalisé est à vos risques et périls (risque de buffering ou de coupures) et ne fait l\'objet d\'aucun support.</string>
     <string name="tv_buffer_preset">Profil du tampon</string>
     <string name="tv_buffer_preset_default">Par défaut (Recommandé)</string>
+    <string name="tv_buffer_preset_low_latency">Basse latence (Rattrapage auto)</string>
     <string name="tv_buffer_preset_stability">Stabilité (Réseau instable)</string>
     <string name="tv_buffer_preset_custom">Personnalisé (Avancé)</string>
     <string name="tv_buffer_locked_hint">Passez le profil du tampon sur Personnalisé pour modifier ces valeurs</string>

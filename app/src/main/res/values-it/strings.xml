@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">Chat in pausa · ▲▼ Seleziona · OK Rispondi · Indietro Esci</string>
     <string name="tv_chat_reply_login_required">Accedi a Twitch per rispondere in chat</string>
     <string name="tv_buffer_warning_title">Impostazioni avanzate</string>
-    <string name="tv_buffer_warning_summary">Sono consigliati solo i profili Predefinito e Stabilità. La modalità Personalizzata è a tuo rischio e pericolo (può causare buffering o interruzioni) e non è supportata.</string>
+    <string name="tv_buffer_warning_summary">Sono consigliati solo i profili Predefinito, Bassa latenza e Stabilità. La modalità Personalizzata è a tuo rischio e pericolo (può causare buffering o interruzioni) e non è supportata.</string>
     <string name="tv_buffer_preset">Profilo buffer</string>
     <string name="tv_buffer_preset_default">Predefinito (Consigliato)</string>
+    <string name="tv_buffer_preset_low_latency">Bassa latenza (Recupero automatico)</string>
     <string name="tv_buffer_preset_stability">Stabilità (Rete instabile)</string>
     <string name="tv_buffer_preset_custom">Personalizzato (Avanzato)</string>
     <string name="tv_buffer_locked_hint">Imposta il profilo buffer su Personalizzato per modificare questi valori manualmente</string>

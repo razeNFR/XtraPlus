@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">Chat pausiert · ▲▼ Auswählen · OK Antworten · Zurück Beenden</string>
     <string name="tv_chat_reply_login_required">Melde dich bei Twitch an, um im Chat zu antworten</string>
     <string name="tv_buffer_warning_title">Erweiterte Einstellungen</string>
-    <string name="tv_buffer_warning_summary">Nur die Profile Standard und Stabilität werden empfohlen. Der benutzerdefinierte Modus erfolgt auf eigenes Risiko (kann Pufferung oder Abbrüche verursachen) und wird nicht unterstützt.</string>
+    <string name="tv_buffer_warning_summary">Nur die Profile Standard, Niedrige Latenz und Stabilität werden empfohlen. Der benutzerdefinierte Modus erfolgt auf eigenes Risiko (kann Pufferung oder Abbrüche verursachen) und wird nicht unterstützt.</string>
     <string name="tv_buffer_preset">Pufferprofil</string>
     <string name="tv_buffer_preset_default">Standard (Empfohlen)</string>
+    <string name="tv_buffer_preset_low_latency">Niedrige Latenz (Auto-Aufholen)</string>
     <string name="tv_buffer_preset_stability">Stabilität (Instabiles Netzwerk)</string>
     <string name="tv_buffer_preset_custom">Benutzerdefiniert (Erweitert)</string>
     <string name="tv_buffer_locked_hint">Wechsle das Pufferprofil auf Benutzerdefiniert, um diese Werte manuell zu ändern</string>

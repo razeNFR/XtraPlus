@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">聊天已暂停 · ▲▼ 选择 · OK 回复 · 返回 退出</string>
     <string name="tv_chat_reply_login_required">请登录 Twitch 后在聊天中回复</string>
     <string name="tv_buffer_warning_title">高级设置</string>
-    <string name="tv_buffer_warning_summary">仅推荐使用“默认”和“稳定性”预设。自定义模式需自行承担风险（可能导致缓冲或播放中断），且不提供技术支持。</string>
+    <string name="tv_buffer_warning_summary">仅推荐使用“默认”、“低延迟”和“稳定性”预设。自定义模式需自行承担风险（可能导致缓冲或播放中断），且不提供技术支持。</string>
     <string name="tv_buffer_preset">缓冲预设</string>
     <string name="tv_buffer_preset_default">默认（推荐）</string>
+    <string name="tv_buffer_preset_low_latency">低延迟（自动追赶）</string>
     <string name="tv_buffer_preset_stability">稳定性（网络不稳定）</string>
     <string name="tv_buffer_preset_custom">自定义（高级）</string>
     <string name="tv_buffer_locked_hint">将缓冲预设切换为“自定义”即可手动编辑这些值</string>

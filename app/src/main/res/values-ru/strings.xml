@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">Чат на паузе · ▲▼ Выбор · OK Ответить · Назад Выход</string>
     <string name="tv_chat_reply_login_required">Войдите в Twitch, чтобы отвечать в чате</string>
     <string name="tv_buffer_warning_title">Расширенные настройки</string>
-    <string name="tv_buffer_warning_summary">Рекомендуются только профили «По умолчанию» и «Стабильность». Пользовательский режим используется на ваш страх и риск (может вызывать буферизацию или обрывы) и не поддерживается.</string>
+    <string name="tv_buffer_warning_summary">Рекомендуются только профили «По умолчанию», «Низкая задержка» и «Стабильность». Пользовательский режим используется на ваш страх и риск (может вызывать буферизацию или обрывы) и не поддерживается.</string>
     <string name="tv_buffer_preset">Профиль буфера</string>
     <string name="tv_buffer_preset_default">По умолчанию (Рекомендуется)</string>
+    <string name="tv_buffer_preset_low_latency">Низкая задержка (Автодогон)</string>
     <string name="tv_buffer_preset_stability">Стабильность (Нестабильная сеть)</string>
     <string name="tv_buffer_preset_custom">Пользовательский (Продвинутый)</string>
     <string name="tv_buffer_locked_hint">Переключите профиль буфера на Пользовательский для ручного редактирования</string>
