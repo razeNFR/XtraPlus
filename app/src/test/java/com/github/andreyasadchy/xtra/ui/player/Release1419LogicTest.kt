@@ -399,4 +399,200 @@ class Release1419LogicTest {
         assertTrue(maxOnlyLow.guarded)
         assertFalse(maxOnlyLow.rebuilding)
     }
+
+    @Test
+    fun startupPlaybackBuffer_defaultsTo1500msAndPreservesCustomValues() {
+        assertEquals(1_500, ExoPlayerService.resolveStartupPlaybackBufferMs(null))
+        assertEquals(1_500, ExoPlayerService.resolveStartupPlaybackBufferMs(2_000))
+        assertEquals(4_000, ExoPlayerService.resolveStartupPlaybackBufferMs(4_000))
+        assertEquals(1_000, ExoPlayerService.resolveStartupPlaybackBufferMs(1_000))
+        assertEquals(2_500, ExoPlayerService.resolveStartupPlaybackBufferMs(2_500))
+        assertEquals(0, ExoPlayerService.resolveStartupPlaybackBufferMs(-500))
+    }
+
+    @Test
+    fun swapPlusSawtoothSimulation_catchesUpToFloorThenHoldsSteadyWithoutDrainOrYoYo() {
+        // Simulate Swap+ delivering discrete 2.0s segments every 2.0s, starting at 7.0s peak (5.0s..7.0s sawtooth)
+        val tracker = ExoPlayerService.Companion.LiveBufferTroughTracker()
+        val floorUs = ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2_000L, swapPlusActive = true)
+        assertEquals(3_000_000L, floorUs)
+
+        var bufferedUs = 7_000_000.0
+        var catchingUp = false
+        var rebuilding = false
+        var sawWarmupHold = false
+        var sawCatchUp = false
+        var settledAtMs: Long? = null
+        var postSettleCatchUpCount = 0
+        var postSettleRebuildCount = 0
+        var minObservedBufferUs = Double.MAX_VALUE
+
+        val stepMs = 100L
+        var nowMs = 0L
+        while (nowMs <= 140_000L) {
+            // Every 2.0s a full 2.0s segment arrives (causing the +2.0s Swap+ sawtooth peak)
+            if (nowMs > 0L && nowMs % 2_000L == 0L) {
+                bufferedUs += 2_000_000.0
+            }
+            if (bufferedUs < minObservedBufferUs) {
+                minObservedBufferUs = bufferedUs
+            }
+
+            tracker.record(nowMs, bufferedUs.toLong())
+            val res = ExoPlayerService.computeBufferDrivenLiveSpeed(
+                bufferedDurationUs = tracker.currentTroughUs,
+                floorUs = floorUs,
+                maxSpeed = 1.03f,
+                wasCatchingUp = catchingUp,
+                minSpeed = 0.97f,
+                wasRebuilding = rebuilding,
+                allowCatchUp = tracker.isWarmedUp,
+            )
+            catchingUp = res.catchingUp
+            rebuilding = res.rebuilding
+
+            if (nowMs < 2_500L) {
+                assertEquals("Warm-up should stay at 1.0x before observing a full 2s cycle", 1.0f, res.speed, 0.0001f)
+                sawWarmupHold = true
+            }
+            if (res.catchingUp) {
+                sawCatchUp = true
+            } else if (sawCatchUp && settledAtMs == null) {
+                settledAtMs = nowMs
+            }
+
+            if (settledAtMs != null && nowMs > settledAtMs + 500L) {
+                if (res.catchingUp) postSettleCatchUpCount++
+                if (res.rebuilding) postSettleRebuildCount++
+            }
+
+            // Advance playback by stepMs at res.speed (buffer drains by stepMs * speed)
+            bufferedUs -= stepMs * 1_000.0 * res.speed
+            nowMs += stepMs
+        }
+
+        assertTrue("Expected warm-up period to hold 1.0x", sawWarmupHold)
+        assertTrue("Expected 1.03x catch-up from 5.0s trough down to 3.0s", sawCatchUp)
+        assertNotNull("Expected catch-up to settle cleanly at the 3.0s floor", settledAtMs)
+        assertEquals("Sawtooth peaks after settling must NEVER re-trigger 1.03x", 0, postSettleCatchUpCount)
+        assertEquals("Settled sawtooth must NEVER yo-yo into 0.97x", 0, postSettleRebuildCount)
+        assertTrue(
+            "Buffer must never drain below 2.85s (was ${minObservedBufferUs / 1_000_000.0}s)",
+            minObservedBufferUs >= 2_850_000.0,
+        )
+    }
+
+    @Test
+    fun swapPlusSawtoothAtFloor_neverTriggersFalseCatchUpEvenOn5sPeaks() {
+        // Start directly at the 5.0s peak of a 3.0s..5.0s Swap+ sawtooth -> must stay 1.0x for the full 60s
+        val tracker = ExoPlayerService.Companion.LiveBufferTroughTracker()
+        val floorUs = ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2_000L, swapPlusActive = true)
+
+        var bufferedUs = 5_000_000.0
+        var catchingUp = false
+        var rebuilding = false
+
+        val stepMs = 100L
+        var nowMs = 0L
+        while (nowMs <= 60_000L) {
+            if (nowMs > 0L && nowMs % 2_000L == 0L) {
+                bufferedUs += 2_000_000.0
+            }
+            tracker.record(nowMs, bufferedUs.toLong())
+            val res = ExoPlayerService.computeBufferDrivenLiveSpeed(
+                bufferedDurationUs = tracker.currentTroughUs,
+                floorUs = floorUs,
+                maxSpeed = 1.03f,
+                wasCatchingUp = catchingUp,
+                minSpeed = 0.97f,
+                wasRebuilding = rebuilding,
+                allowCatchUp = tracker.isWarmedUp,
+            )
+            catchingUp = res.catchingUp
+            rebuilding = res.rebuilding
+            assertEquals("3.0s..5.0s Swap+ sawtooth must stay strictly at 1.0x at t=${nowMs}ms", 1.0f, res.speed, 0.0001f)
+            assertFalse(res.catchingUp)
+            assertFalse(res.rebuilding)
+
+            bufferedUs -= stepMs * 1_000.0 * res.speed
+            nowMs += stepMs
+        }
+    }
+
+    @Test
+    fun lowStartupBufferOnSawtooth_rebuildsImmediatelyDuringWarmupAndSettlesWithoutYoYo() {
+        // Simulate starting a Swap+ stream at 1.5s trough (below 2.4s rebuild trigger) with 2.0s chunks arriving at 100ms, 2100ms, ...
+        val tracker = ExoPlayerService.Companion.LiveBufferTroughTracker()
+        val floorUs = ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2_000L, swapPlusActive = true)
+
+        var bufferedUs = 1_500_000.0
+        var catchingUp = false
+        var rebuilding = false
+        var settledAtMs: Long? = null
+        var postSettleCatchUpCount = 0
+        var postSettleRebuildCount = 0
+
+        val stepMs = 100L
+        var nowMs = 0L
+        while (nowMs <= 120_000L) {
+            if (nowMs >= 100L && (nowMs - 100L) % 2_000L == 0L) {
+                bufferedUs += 2_000_000.0
+            }
+            tracker.record(nowMs, bufferedUs.toLong())
+            val res = ExoPlayerService.computeBufferDrivenLiveSpeed(
+                bufferedDurationUs = tracker.currentTroughUs,
+                floorUs = floorUs,
+                maxSpeed = 1.03f,
+                wasCatchingUp = catchingUp,
+                minSpeed = 0.97f,
+                wasRebuilding = rebuilding,
+                allowCatchUp = tracker.isWarmedUp,
+            )
+            catchingUp = res.catchingUp
+            rebuilding = res.rebuilding
+
+            if (nowMs == 0L) {
+                // Low-buffer rebuild MUST engage immediately without waiting for the 2.5s catch-up warm-up
+                assertEquals(0.97f, res.speed, 0.0001f)
+                assertTrue(res.rebuilding)
+            }
+            if (nowMs > 5_000L && !res.rebuilding && settledAtMs == null) {
+                settledAtMs = nowMs
+            }
+            if (settledAtMs != null && nowMs > settledAtMs + 500L) {
+                if (res.catchingUp) postSettleCatchUpCount++
+                if (res.rebuilding) postSettleRebuildCount++
+            }
+
+            bufferedUs -= stepMs * 1_000.0 * res.speed
+            nowMs += stepMs
+        }
+
+        assertNotNull("Expected 0.97x rebuild to reach the 3.0s floor and stop", settledAtMs)
+        assertEquals("Rebuilt sawtooth must NEVER yo-yo into 1.03x on +2s peaks", 0, postSettleCatchUpCount)
+        assertEquals("Rebuilt sawtooth must stay stable without re-triggering 0.97x", 0, postSettleRebuildCount)
+    }
+
+    @Test
+    fun troughTracker_resetsOnPauseGapAndExpiresOldLowTroughAfter3sWindow() {
+        val tracker = ExoPlayerService.Companion.LiveBufferTroughTracker()
+        // Record a 2.0s dip at t = 0, then steady 5.0s buffer
+        tracker.record(0L, 2_000_000L)
+        tracker.record(1_000L, 5_000_000L)
+        tracker.record(2_000L, 5_000_000L)
+        tracker.record(2_600L, 5_000_000L)
+        assertTrue(tracker.isWarmedUp)
+        // Old 2.0s trough is still inside the 3.0s window
+        assertEquals(2_000_000L, tracker.currentTroughUs)
+
+        // At t = 3_400 ms (> 3.0s after bucket 0), old 2.0s dip has expired -> trough reflects genuine 5.0s buffer
+        tracker.record(3_400L, 5_000_000L)
+        assertEquals(5_000_000L, tracker.currentTroughUs)
+
+        // Pause/stall gap > 1.5s resets warm-up cleanly so catch-up waits for a fresh observation window
+        tracker.record(6_000L, 6_000_000L)
+        assertFalse(tracker.isWarmedUp)
+        assertEquals(6_000_000L, tracker.currentTroughUs)
+    }
 }
+
