@@ -309,13 +309,27 @@ class ExoPlayerService : BasePlaybackService() {
     private fun createLivePlaybackSpeedControl(isSecondary: Boolean = false): LivePlaybackSpeedControl {
         val delegate = DefaultLivePlaybackSpeedControl.Builder().build()
         refreshCachedPlaybackBufferFloor()
+        var configuredMaxTargetOffsetUs = androidx.media3.common.C.TIME_UNSET
         return object : LivePlaybackSpeedControl {
             override fun setLiveConfiguration(liveConfiguration: MediaItem.LiveConfiguration) {
+                val catchUpEnabled = liveConfiguration.maxPlaybackSpeed != androidx.media3.common.C.RATE_UNSET &&
+                    liveConfiguration.maxPlaybackSpeed > 1.0f
+                configuredMaxTargetOffsetUs = if (catchUpEnabled && liveConfiguration.maxOffsetMs != androidx.media3.common.C.TIME_UNSET) {
+                    liveConfiguration.maxOffsetMs * 1_000L
+                } else {
+                    androidx.media3.common.C.TIME_UNSET
+                }
                 delegate.setLiveConfiguration(liveConfiguration)
             }
 
             override fun setTargetLiveOffsetOverrideUs(liveOffsetUs: Long) {
-                delegate.setTargetLiveOffsetOverrideUs(liveOffsetUs)
+                val sanitized = sanitizeLiveOffsetOverrideUs(
+                    liveOffsetUs = liveOffsetUs,
+                    maxTargetOffsetUs = configuredMaxTargetOffsetUs,
+                    isTimeShifted = liveTimeShiftedBehindMs > 0L,
+                    isExperimentalVod = experimentalVodActive,
+                )
+                delegate.setTargetLiveOffsetOverrideUs(sanitized)
             }
 
             override fun notifyRebuffer() {
@@ -6296,6 +6310,31 @@ class ExoPlayerService : BasePlaybackService() {
                 baseOffset
             }
             return targetForCatchUp to targetForCatchUp
+        }
+
+        /**
+         * Prevents Media3's internal `setTargetLiveOffsetOverrideUs` (e.g. on playlist discontinuity or live-edge
+         * resync seek) from bypassing `maxOffsetMs` when custom catch-up is active and the user is not paused/time-shifted.
+         * Always a no-op when `maxTargetOffsetUs == TIME_UNSET` (Default/Stability presets) or VOD Adblock is active.
+         */
+        internal fun sanitizeLiveOffsetOverrideUs(
+            liveOffsetUs: Long,
+            maxTargetOffsetUs: Long,
+            isTimeShifted: Boolean,
+            isExperimentalVod: Boolean,
+        ): Long {
+            if (liveOffsetUs == androidx.media3.common.C.TIME_UNSET ||
+                maxTargetOffsetUs == androidx.media3.common.C.TIME_UNSET ||
+                isTimeShifted ||
+                isExperimentalVod
+            ) {
+                return liveOffsetUs
+            }
+            return if (liveOffsetUs > maxTargetOffsetUs) {
+                androidx.media3.common.C.TIME_UNSET
+            } else {
+                liveOffsetUs
+            }
         }
 
         const val LIVE_AUTO_SPEED_MIN_FLOOR_MS = 1_000L

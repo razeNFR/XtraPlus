@@ -250,6 +250,35 @@ class Release1418LogicTest {
     }
 
     @Test
+    fun liveOffsetOverride_blocksDriftAboveMaxOffsetWhilePreservingDefaultsAndTimeShift() {
+        val unset = androidx.media3.common.C.TIME_UNSET
+        // Custom catch-up (maxOffset=2s): internal 4.7s override is cleared so maxOffsetMs stays enforced
+        assertEquals(
+            unset,
+            ExoPlayerService.sanitizeLiveOffsetOverrideUs(4_700_000L, 2_000_000L, isTimeShifted = false, isExperimentalVod = false),
+        )
+        // Override within maxOffset (e.g. 1.8s <= 2s) passes through
+        assertEquals(
+            1_800_000L,
+            ExoPlayerService.sanitizeLiveOffsetOverrideUs(1_800_000L, 2_000_000L, isTimeShifted = false, isExperimentalVod = false),
+        )
+        // Default/Stability (maxTargetOffsetUs == TIME_UNSET): untouched
+        assertEquals(
+            4_700_000L,
+            ExoPlayerService.sanitizeLiveOffsetOverrideUs(4_700_000L, unset, isTimeShifted = false, isExperimentalVod = false),
+        )
+        // Intentional pause/time-shift or VOD Adblock: untouched
+        assertEquals(
+            4_700_000L,
+            ExoPlayerService.sanitizeLiveOffsetOverrideUs(4_700_000L, 2_000_000L, isTimeShifted = true, isExperimentalVod = false),
+        )
+        assertEquals(
+            4_700_000L,
+            ExoPlayerService.sanitizeLiveOffsetOverrideUs(4_700_000L, 2_000_000L, isTimeShifted = false, isExperimentalVod = true),
+        )
+    }
+
+    @Test
     fun liveAutoSpeed_clampsAccelerationWhenBufferBelowFloor() {
         assertEquals(
             1.0f,
