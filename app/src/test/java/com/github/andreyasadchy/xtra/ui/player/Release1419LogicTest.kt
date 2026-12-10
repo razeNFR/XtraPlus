@@ -285,4 +285,118 @@ class Release1419LogicTest {
             )
         )
     }
+
+    @Test
+    fun bufferDrivenLiveSpeed_rebuildsLowBufferWithUserConfiguredMinSpeedWithoutYoYo() {
+        val floor2s = 2_000_000L
+        // Buffer in [1.4s .. 2.0s) stays calmly at 1.0x [guard] without triggering slowdown
+        val guardZone = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 1_650_000L,
+            floorUs = floor2s,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 0.95f,
+            wasRebuilding = false,
+        )
+        assertEquals(1.0f, guardZone.speed, 0.0001f)
+        assertTrue(guardZone.guarded)
+        assertFalse(guardZone.rebuilding)
+
+        // Drops below 1.4s -> gently slows down using the exact user-configured minSpeed (0.95f)
+        val low = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 1_350_000L,
+            floorUs = floor2s,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 0.95f,
+            wasRebuilding = false,
+        )
+        assertEquals(0.95f, low.speed, 0.0001f)
+        assertTrue(low.rebuilding)
+        assertFalse(low.catchingUp)
+
+        // Keeps rebuilding through 1.8s until reaching the 2.0s floor
+        val refilling = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 1_800_000L,
+            floorUs = floor2s,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 0.95f,
+            wasRebuilding = true,
+        )
+        assertEquals(0.95f, refilling.speed, 0.0001f)
+        assertTrue(refilling.rebuilding)
+
+        // Reaches 2.0s floor -> stops rebuilding cleanly at 1.0x (still 0.4s away from 2.4s catch-up -> zero yo-yo!)
+        val refilled = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 2_050_000L,
+            floorUs = floor2s,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 0.95f,
+            wasRebuilding = true,
+        )
+        assertEquals(1.0f, refilled.speed, 0.0001f)
+        assertFalse(refilled.rebuilding)
+        assertFalse(refilled.catchingUp)
+
+        // Swap+ 3.0s floor: triggers user minSpeed below 2.4s, stops at 3.0s
+        val swapPlusFloor = ExoPlayerService.resolveLiveAutoSpeedMinBufferUs(2000L, swapPlusActive = true)
+        val spCalm = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 2_600_000L,
+            floorUs = swapPlusFloor,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 0.97f,
+            wasRebuilding = false,
+        )
+        assertEquals(1.0f, spCalm.speed, 0.0001f)
+        assertFalse(spCalm.rebuilding)
+
+        val spRebuild = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 2_300_000L,
+            floorUs = swapPlusFloor,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 0.97f,
+            wasRebuilding = false,
+        )
+        assertEquals(0.97f, spRebuild.speed, 0.0001f)
+        assertTrue(spRebuild.rebuilding)
+
+        // Min-only user (maxSpeed = 1.0f, minSpeed = 0.97f): slows down when low, never accelerates when high
+        val minOnlyHigh = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 5_000_000L,
+            floorUs = floor2s,
+            maxSpeed = 1.0f,
+            wasCatchingUp = false,
+            minSpeed = 0.97f,
+            wasRebuilding = false,
+        )
+        assertEquals(1.0f, minOnlyHigh.speed, 0.0001f)
+        assertFalse(minOnlyHigh.catchingUp)
+        val minOnlyLow = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 1_200_000L,
+            floorUs = floor2s,
+            maxSpeed = 1.0f,
+            wasCatchingUp = false,
+            minSpeed = 0.97f,
+            wasRebuilding = false,
+        )
+        assertEquals(0.97f, minOnlyLow.speed, 0.0001f)
+        assertTrue(minOnlyLow.rebuilding)
+
+        // Max-only user (minSpeed = 1.0f): never slows down even at 1.1s (stays 1.0x [guard])
+        val maxOnlyLow = ExoPlayerService.computeBufferDrivenLiveSpeed(
+            bufferedDurationUs = 1_100_000L,
+            floorUs = floor2s,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 1.0f,
+            wasRebuilding = false,
+        )
+        assertEquals(1.0f, maxOnlyLow.speed, 0.0001f)
+        assertTrue(maxOnlyLow.guarded)
+        assertFalse(maxOnlyLow.rebuilding)
+    }
 }
