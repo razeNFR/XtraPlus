@@ -191,4 +191,98 @@ class Release1419LogicTest {
         assertEquals(0f, rtlEndCard.first!!.alphaAtStart, 0.001f)
         assertEquals(1f, rtlEndCard.first!!.alphaAtEnd, 0.001f)
     }
+
+    @Test
+    fun vodReplayPagination_acceptsNullHasNextPageAndRejectsRepeatingCursors() {
+        // Explicit true with new cursor -> continue
+        assertTrue(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.resolveHasNextPage(
+                hasNextPage = true,
+                nextCursor = "cursor_2",
+                previousCursor = "cursor_1",
+            )
+        )
+        // Null pageInfo/hasNextPage with valid new cursor -> continue (matches original Xtra)
+        assertTrue(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.resolveHasNextPage(
+                hasNextPage = null,
+                nextCursor = "cursor_2",
+                previousCursor = "cursor_1",
+            )
+        )
+        // Explicit false -> stop cursor pagination
+        assertFalse(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.resolveHasNextPage(
+                hasNextPage = false,
+                nextCursor = "cursor_2",
+                previousCursor = "cursor_1",
+            )
+        )
+        // Stuck cursor repeating the exact same token -> stop cursor loop
+        assertFalse(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.resolveHasNextPage(
+                hasNextPage = true,
+                nextCursor = "cursor_1",
+                previousCursor = "cursor_1",
+            )
+        )
+        // Blank cursor -> stop cursor pagination
+        assertFalse(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.resolveHasNextPage(
+                hasNextPage = true,
+                nextCursor = "  ",
+                previousCursor = "cursor_1",
+            )
+        )
+    }
+
+    @Test
+    fun vodReplayRecovery_fallsBackFromDeadCursorAndRecoversStalledPlaybackWithoutSpamOnPause() {
+        // First cursor failure retries once; second failure abandons cursor for offset reload
+        assertTrue(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.shouldRetryCursorOnFailure(
+                cursorFailures = 1,
+                cursor = "cursor_2",
+                hasMorePages = true,
+            )
+        )
+        assertFalse(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.shouldRetryCursorOnFailure(
+                cursorFailures = 2,
+                cursor = "cursor_2",
+                hasMorePages = true,
+            )
+        )
+
+        // While paused (video position does not advance), never spam recovery requests
+        assertFalse(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.shouldRecoverStalledByOffset(
+                currentPosMs = 90_000L,
+                lastProbePosMs = 90_000L,
+                nowElapsedMs = 50_000L,
+                lastProbeElapsedMs = 10_000L,
+                consecutiveErrors = 0,
+            )
+        )
+        // Once playback advances >= 10s and >= 8s elapsed, silently recover by current offset
+        assertTrue(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.shouldRecoverStalledByOffset(
+                currentPosMs = 100_000L,
+                lastProbePosMs = 90_000L,
+                nowElapsedMs = 18_500L,
+                lastProbeElapsedMs = 10_000L,
+                consecutiveErrors = 0,
+            )
+        )
+        // After errors, recover promptly once 4s backoff passed
+        assertTrue(
+            com.github.andreyasadchy.xtra.ui.chat.ChatReplayManager.shouldRecoverStalledByOffset(
+                currentPosMs = 91_000L,
+                lastProbePosMs = 90_000L,
+                nowElapsedMs = 14_500L,
+                lastProbeElapsedMs = 10_000L,
+                consecutiveErrors = 1,
+            )
+        )
+    }
 }
