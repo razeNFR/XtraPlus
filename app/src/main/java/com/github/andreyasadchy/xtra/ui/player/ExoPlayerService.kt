@@ -313,11 +313,19 @@ class ExoPlayerService : BasePlaybackService() {
     private fun createLivePlaybackSpeedControl(isSecondary: Boolean = false): LivePlaybackSpeedControl {
         val delegate = DefaultLivePlaybackSpeedControl.Builder().build()
         refreshCachedPlaybackBufferFloor()
+        var configuredCustomMinSpeed = 1.0f
         var configuredCustomMaxSpeed = 1.0f
         var configuredMaxTargetOffsetUs = androidx.media3.common.C.TIME_UNSET
         var bufferCatchUpActive = false
+        var bufferRebuildActive = false
         return object : LivePlaybackSpeedControl {
             override fun setLiveConfiguration(liveConfiguration: MediaItem.LiveConfiguration) {
+                val rawMin = liveConfiguration.minPlaybackSpeed
+                configuredCustomMinSpeed = if (rawMin != androidx.media3.common.C.RATE_UNSET && rawMin > 0f && rawMin < 1.0f) {
+                    rawMin
+                } else {
+                    1.0f
+                }
                 val rawMax = liveConfiguration.maxPlaybackSpeed
                 configuredCustomMaxSpeed = if (rawMax != androidx.media3.common.C.RATE_UNSET && rawMax > 1.0f) {
                     rawMax
@@ -331,6 +339,9 @@ class ExoPlayerService : BasePlaybackService() {
                 }
                 if (configuredCustomMaxSpeed <= 1.0f) {
                     bufferCatchUpActive = false
+                }
+                if (configuredCustomMinSpeed >= 1.0f) {
+                    bufferRebuildActive = false
                 }
                 delegate.setLiveConfiguration(liveConfiguration)
             }
@@ -358,6 +369,7 @@ class ExoPlayerService : BasePlaybackService() {
                 val isVisibleOwner = if (isSecondary) isSwapping else !isSwapping
                 if (shouldForceNormalLiveSpeed(isSecondary = isSecondary, isAdBreakActive = false)) {
                     bufferCatchUpActive = false
+                    bufferRebuildActive = false
                     if (isVisibleOwner) {
                         liveAdjustedSpeed = 1.0f
                         liveSpeedClampedByBuffer = false
@@ -367,6 +379,7 @@ class ExoPlayerService : BasePlaybackService() {
                 val catchUp = liveCatchUpSpeed
                 if (catchUp > 1.02f) {
                     bufferCatchUpActive = false
+                    bufferRebuildActive = false
                     if (liveOffsetUs != androidx.media3.common.C.TIME_UNSET && liveOffsetUs <= 3_500_000L) {
                         liveTimeShiftedBehindMs = 0L
                         liveCatchUpSpeed = 1.0f
@@ -396,15 +409,17 @@ class ExoPlayerService : BasePlaybackService() {
                 }
                 if (liveTimeShiftedBehindMs > 0L) {
                     bufferCatchUpActive = false
+                    bufferRebuildActive = false
                     if (isVisibleOwner) {
                         liveAdjustedSpeed = 1.0f
                         liveSpeedClampedByBuffer = false
                     }
                     return 1.0f
                 }
-                if (!isSecondary && !experimentalVodActive && configuredCustomMaxSpeed > 1.0f) {
+                if (!isSecondary && !experimentalVodActive && (configuredCustomMaxSpeed > 1.0f || configuredCustomMinSpeed < 1.0f)) {
                     if (shouldForceNormalLiveSpeed(isSecondary = false, isAdBreakActive = isAdBreakActive())) {
                         bufferCatchUpActive = false
+                        bufferRebuildActive = false
                         if (isVisibleOwner) {
                             liveAdjustedSpeed = 1.0f
                             liveSpeedClampedByBuffer = false
@@ -425,8 +440,11 @@ class ExoPlayerService : BasePlaybackService() {
                         floorUs = targetFloorUs,
                         maxSpeed = configuredCustomMaxSpeed,
                         wasCatchingUp = bufferCatchUpActive,
+                        minSpeed = configuredCustomMinSpeed,
+                        wasRebuilding = bufferRebuildActive,
                     )
                     bufferCatchUpActive = result.catchingUp
+                    bufferRebuildActive = result.rebuilding
                     if (isVisibleOwner) {
                         liveAdjustedSpeed = result.speed
                         liveSpeedClampedByBuffer = result.guarded
@@ -6416,32 +6434,65 @@ class ExoPlayerService : BasePlaybackService() {
         const val LIVE_AUTO_SPEED_MIN_FLOOR_MS = 1_000L
         const val LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS = 2_000L
         const val LIVE_BUFFER_CATCHUP_HYSTERESIS_US = 400_000L
+        const val LIVE_BUFFER_REBUILD_HYSTERESIS_US = 600_000L
 
         internal data class BufferDrivenLiveSpeedResult(
             val speed: Float,
             val catchingUp: Boolean,
             val guarded: Boolean,
+            val rebuilding: Boolean = false,
         )
 
         /**
-         * Computes deterministic live catch-up speed directly from real buffered duration (`totalBufferedDurationUs`),
-         * immune to Android TV box clock skew and Twitch HLS `EXT-X-PROGRAM-DATE-TIME` drift.
+         * Computes deterministic live catch-up & low-buffer rebuild speed directly from real buffered duration
+         * (`totalBufferedDurationUs`), immune to Android TV box clock skew and Twitch HLS `EXT-X-PROGRAM-DATE-TIME` drift.
          *
-         * Only used when the user explicitly configured a custom live max speed (> 1.0x), outside pause/time-shift,
-         * outside VOD Adblock, and outside active Swap ad breaks.
+         * Only used when the user explicitly configured a custom live max speed (> 1.0x) and/or min speed (< 1.0x),
+         * outside pause/time-shift, outside VOD Adblock, and outside active Swap/Swap+ ad breaks.
+         *
+         * Keeps a full 1.0s calm zone (`[floor - 0.6s .. floor + 0.4s)`) at steady `1.0x` so minSpeed rebuild and
+         * maxSpeed catch-up can never yo-yo into each other.
          */
         internal fun computeBufferDrivenLiveSpeed(
             bufferedDurationUs: Long,
             floorUs: Long,
             maxSpeed: Float,
             wasCatchingUp: Boolean,
+            minSpeed: Float = 1.0f,
+            wasRebuilding: Boolean = false,
         ): BufferDrivenLiveSpeedResult {
-            if (maxSpeed <= 1.0f || bufferedDurationUs == androidx.media3.common.C.TIME_UNSET) {
-                return BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false)
+            val hasMax = maxSpeed > 1.0f
+            val hasMin = minSpeed > 0f && minSpeed < 1.0f
+            if ((!hasMax && !hasMin) || bufferedDurationUs == androidx.media3.common.C.TIME_UNSET) {
+                return BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false, rebuilding = false)
             }
             val safeFloorUs = floorUs.coerceAtLeast(LIVE_AUTO_SPEED_MIN_FLOOR_MS * 1_000L)
+            if (hasMin) {
+                val rebuildTriggerUs = (safeFloorUs - LIVE_BUFFER_REBUILD_HYSTERESIS_US).coerceAtLeast(400_000L)
+                val shouldRebuild = if (wasRebuilding) {
+                    bufferedDurationUs < safeFloorUs
+                } else {
+                    bufferedDurationUs < rebuildTriggerUs
+                }
+                if (shouldRebuild) {
+                    return BufferDrivenLiveSpeedResult(
+                        speed = minSpeed,
+                        catchingUp = false,
+                        guarded = false,
+                        rebuilding = true,
+                    )
+                }
+            }
             if (bufferedDurationUs < safeFloorUs) {
-                return BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = true)
+                return BufferDrivenLiveSpeedResult(
+                    speed = 1.0f,
+                    catchingUp = false,
+                    guarded = hasMax,
+                    rebuilding = false,
+                )
+            }
+            if (!hasMax) {
+                return BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false, rebuilding = false)
             }
             val resumeThresholdUs = safeFloorUs + LIVE_BUFFER_CATCHUP_HYSTERESIS_US
             val shouldCatchUp = if (wasCatchingUp) {
@@ -6450,9 +6501,9 @@ class ExoPlayerService : BasePlaybackService() {
                 bufferedDurationUs >= resumeThresholdUs
             }
             return if (shouldCatchUp) {
-                BufferDrivenLiveSpeedResult(speed = maxSpeed, catchingUp = true, guarded = false)
+                BufferDrivenLiveSpeedResult(speed = maxSpeed, catchingUp = true, guarded = false, rebuilding = false)
             } else {
-                BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false)
+                BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false, rebuilding = false)
             }
         }
 
