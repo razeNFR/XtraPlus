@@ -1599,9 +1599,10 @@
     <string name="tv_chat_scroll_hint_reply">Chat paused · ▲▼ Select · OK Reply · Back Exit</string>
     <string name="tv_chat_reply_login_required">Sign in to Twitch to reply in chat</string>
     <string name="tv_buffer_warning_title">Advanced settings</string>
-    <string name="tv_buffer_warning_summary">Only the Default and Stability presets are recommended. Custom mode is at your own risk (may cause buffering or playback cuts) and is not supported.</string>
+    <string name="tv_buffer_warning_summary">Only the Default, Low latency, and Stability presets are recommended. Custom mode is at your own risk (may cause buffering or playback cuts) and is not supported.</string>
     <string name="tv_buffer_preset">Buffer preset</string>
     <string name="tv_buffer_preset_default">Default (Recommended)</string>
+    <string name="tv_buffer_preset_low_latency">Low latency (Auto catch-up)</string>
     <string name="tv_buffer_preset_stability">Stability (Unstable network)</string>
     <string name="tv_buffer_preset_custom">Custom (Advanced)</string>
     <string name="tv_buffer_locked_hint">Switch Buffer preset to Custom to edit these values manually</string>

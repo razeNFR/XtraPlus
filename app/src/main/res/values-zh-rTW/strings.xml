@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">聊天室已暫停 · ▲▼ 選擇 · OK 回覆 · 返回 退出</string>
     <string name="tv_chat_reply_login_required">請登入 Twitch 以在聊天室回覆</string>
     <string name="tv_buffer_warning_title">進階設定</string>
-    <string name="tv_buffer_warning_summary">僅建議使用「預設」與「穩定性」設定檔。自訂模式需自行承擔風險（可能導致緩衝或播放中斷），且不提供技術支援。</string>
+    <string name="tv_buffer_warning_summary">僅建議使用「預設」、「低延遲」與「穩定性」設定檔。自訂模式需自行承擔風險（可能導致緩衝或播放中斷），且不提供技術支援。</string>
     <string name="tv_buffer_preset">緩衝設定檔</string>
     <string name="tv_buffer_preset_default">預設（建議）</string>
+    <string name="tv_buffer_preset_low_latency">低延遲（自動追趕）</string>
     <string name="tv_buffer_preset_stability">穩定性（網路不穩定）</string>
     <string name="tv_buffer_preset_custom">自訂（進階）</string>
     <string name="tv_buffer_locked_hint">將緩衝設定檔切換為「自訂」即可手動編輯這些數值</string>

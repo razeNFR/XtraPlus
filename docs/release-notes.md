@@ -1,5 +1,10 @@
 # XtraPlus 1.4.19
 
+### New Features
+- **New "Low latency (Auto catch-up)" Buffer Preset (Mobile & Android TV)**:
+  - Added a ready-to-use **Low latency (Auto catch-up)** preset in *Settings → Player → Buffer* (right below *Default*) that automatically configures `0.97x`–`1.03x` live catch-up speeds with safe buffer guards (`2.0s` standard, `3.0s` with Swap+) so you stay closer to live without manual tuning.
+  - *Default* and *Stability* presets remain completely unchanged (`1.0x` fixed speed).
+
 ### Fixes & Improvements
 - **Fixed VOD & DVR Chat Freezing After 1–2 Minutes (Mobile & Android TV)**:
   - Fixed an issue where replay chat on standard VODs and Live DVR rewinds would stop updating after 1 to 2 minutes until hiding and reopening the chat.
@@ -7,8 +12,8 @@
 - **Smoother Live Previews on Android TV Home**:
   - Fixed choppy or low-framerate live video previews on the Home screen (especially on lighter Android TV boxes like Mi Box and when preview zoom is enabled), bringing the same smooth playback as in the Following tab while keeping the exact same visual look.
 - **Smarter Live Speed Control & Steady `1.0x` During Swap Ad Breaks**:
-  - When a custom live minimum speed (e.g. `0.97`) is set in *Settings → Player → Buffer*, playback now gently slows down using your configured speed if the buffer drops too low (below `1.4s`, or `2.4s` on Swap+) to rebuild your safety buffer back to `2.0s` (`3.0s` on Swap+) before buffering occurs — with a wide calm zone at `1.0x` so speed never oscillates.
-  - During classic Swap ad breaks, playback now stays at a steady `1.0x` speed (matching Swap+) instead of speeding up unnecessarily, and smoothly resumes once the ad ends. Default and Stability presets remain unchanged.
+  - When a custom live minimum speed (e.g. `0.97`) is active in *Settings → Player → Buffer* (including via the new *Low latency* preset), playback gently slows down using your configured speed if the buffer drops too low (below `1.4s`, or `2.4s` on Swap+) to rebuild your safety buffer back to `2.0s` (`3.0s` on Swap+) before buffering occurs — with a wide calm zone at `1.0x` so speed never oscillates.
+  - During classic Swap ad breaks, playback now stays at a steady `1.0x` speed (matching Swap+) instead of speeding up unnecessarily, and smoothly resumes once the ad ends.
 
 ### Install
 - **Direct APK**: Download the 1.4.19 APK below and install it over the previous version — your settings and account are kept.

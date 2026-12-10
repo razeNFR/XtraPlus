@@ -1579,9 +1579,10 @@
     <string name="tv_chat_scroll_hint_reply">Obrolan dijeda · ▲▼ Pilih · OK Balas · Kembali Keluar</string>
     <string name="tv_chat_reply_login_required">Masuk ke Twitch untuk membalas di obrolan</string>
     <string name="tv_buffer_warning_title">Pengaturan lanjutan</string>
-    <string name="tv_buffer_warning_summary">Hanya profil Default dan Stabilitas yang disarankan. Mode Kustom ditanggung sendiri risikonya (dapat menyebabkan buffering atau terputus) dan tidak didukung.</string>
+    <string name="tv_buffer_warning_summary">Hanya profil Default, Latensi rendah, dan Stabilitas yang disarankan. Mode Kustom ditanggung sendiri risikonya (dapat menyebabkan buffering atau terputus) dan tidak didukung.</string>
     <string name="tv_buffer_preset">Profil buffer</string>
     <string name="tv_buffer_preset_default">Default (Disarankan)</string>
+    <string name="tv_buffer_preset_low_latency">Latensi rendah (Kejar otomatis)</string>
     <string name="tv_buffer_preset_stability">Stabilitas (Jaringan tidak stabil)</string>
     <string name="tv_buffer_preset_custom">Kustom (Lanjutan)</string>
     <string name="tv_buffer_locked_hint">Ubah profil buffer ke Kustom untuk mengedit nilai ini secara manual</string>

@@ -82,13 +82,29 @@ class BufferPresetsTest {
             ),
         )
         assertEquals(BufferPresets.DEFAULT_VALUES, BufferPresets.valuesForPreset(BufferPresets.PRESET_DEFAULT))
+        assertEquals(BufferPresets.LOW_LATENCY_VALUES, BufferPresets.valuesForPreset(BufferPresets.PRESET_LOW_LATENCY))
+        assertEquals("0.97", BufferPresets.LOW_LATENCY_VALUES.minSpeed)
+        assertEquals("1.03", BufferPresets.LOW_LATENCY_VALUES.maxSpeed)
         assertEquals(BufferPresets.STABILITY_VALUES, BufferPresets.valuesForPreset(BufferPresets.PRESET_STABILITY))
         assertNull(BufferPresets.valuesForPreset(BufferPresets.PRESET_CUSTOM))
         assertEquals(7, BufferPresets.MANUAL_KEYS.size)
+        assertEquals(
+            BufferPresets.PRESET_LOW_LATENCY,
+            BufferPresets.resolvePresetFromMap(
+                storedPreset = null,
+                minMs = "15000",
+                maxMs = "50000",
+                playbackMs = "2000",
+                rebufferMs = "2000",
+                minSpeed = "0.97",
+                maxSpeed = "1.03",
+                targetOffsetMs = "2000",
+            ),
+        )
     }
 
     @Test
-    fun effectiveLiveTargetOffsetAddsSwapPlusCushionOnlyOnDefaultPreset() {
+    fun effectiveLiveTargetOffsetAddsSwapPlusCushionOnDefaultAndLowLatencyPresets() {
         assertEquals(
             3_000L,
             BufferPresets.effectiveLiveTargetOffsetMs(2_000L, BufferPresets.PRESET_DEFAULT, swapPlusActive = true),
@@ -96,6 +112,14 @@ class BufferPresetsTest {
         assertEquals(
             2_000L,
             BufferPresets.effectiveLiveTargetOffsetMs(2_000L, BufferPresets.PRESET_DEFAULT, swapPlusActive = false),
+        )
+        assertEquals(
+            3_000L,
+            BufferPresets.effectiveLiveTargetOffsetMs(2_000L, BufferPresets.PRESET_LOW_LATENCY, swapPlusActive = true),
+        )
+        assertEquals(
+            2_000L,
+            BufferPresets.effectiveLiveTargetOffsetMs(2_000L, BufferPresets.PRESET_LOW_LATENCY, swapPlusActive = false),
         )
         assertEquals(
             4_000L,
