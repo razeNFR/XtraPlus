@@ -229,6 +229,7 @@ internal fun FocusCard(
  * ensuring crisp legibility over bright wallpapers with zero extra GPU offscreen layers.
  */
 private val CardCapsuleShape12 = RoundedCornerShape(12.dp)
+private val CardTopCornersShape12 = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
 private val CardBadgeShape5 = RoundedCornerShape(5.dp)
 private val CardBadgeShape2 = RoundedCornerShape(2.dp)
 private val SeeAllShape14 = RoundedCornerShape(14.dp)
@@ -243,6 +244,7 @@ private val SeeAllFocusedBrush = androidx.compose.ui.graphics.Brush.verticalGrad
 internal fun HomeCardCapsule(
     focused: Boolean,
     cornerRadius: Dp = 12.dp,
+    activeVideoPreview: Boolean = false,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val context = LocalContext.current
@@ -263,8 +265,17 @@ internal fun HomeCardCapsule(
         )
         else -> Modifier.border(width = 1.dp, color = Color(0x26FFFFFF), shape = shape)
     }
-    Column(
-        modifier = Modifier
+    // Avoid wrapping an active AndroidView(TextureView) inside Compose's .clip(shape), which forces
+    // an offscreen GPU render pass on every video frame on Mali-450 / Android 8-9 TV boxes (e.g. Mi Box 3).
+    // Instead, paint the rounded background directly and clip the TextureView natively via ViewOutlineProvider.
+    val baseModifier = if (activeVideoPreview) {
+        Modifier
+            .fillMaxWidth()
+            .tvCardFocusGlow(focused, MaterialTheme.colorScheme.primary, cornerRadius = cornerRadius)
+            .background(surfaceColor, shape)
+            .then(borderMod)
+    } else {
+        Modifier
             .fillMaxWidth()
             .tvCardFocusGlow(focused, MaterialTheme.colorScheme.primary, cornerRadius = cornerRadius)
             .clip(shape)
@@ -276,19 +287,24 @@ internal fun HomeCardCapsule(
                     Modifier
                 }
             )
-            .then(borderMod),
+            .then(borderMod)
+    }
+    Column(
+        modifier = baseModifier,
         content = content,
     )
 }
 
 /** The title of the focused card scrolls slowly when it is too long, after a second (not while going through a row). */
 @OptIn(ExperimentalFoundationApi::class)
-internal fun Modifier.titleMarquee(): Modifier = this.basicMarquee(
-    iterations = Int.MAX_VALUE,
-    initialDelayMillis = 1000,
-    repeatDelayMillis = 1500,
-    velocity = 40.dp,
-)
+internal fun Modifier.titleMarquee(): Modifier = this
+    .graphicsLayer()
+    .basicMarquee(
+        iterations = Int.MAX_VALUE,
+        initialDelayMillis = 1000,
+        repeatDelayMillis = 1500,
+        velocity = 40.dp,
+    )
 
 @Composable
 internal fun StreamCard(
@@ -337,12 +353,14 @@ internal fun StreamCard(
                 actions.onStreamCardFocus?.invoke(cardOwner, stream, true) ?: actions.onStreamFocused(stream)
             }
         }
-        HomeCardCapsule(focused = focused) {
+        val player = previewPlayer()
+        val activePreview = previewing && player != null && focused
+        HomeCardCapsule(focused = focused, activeVideoPreview = activePreview) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .background(Color(0xFF222129))
+                    .background(Color(0xFF222129), if (activePreview) CardTopCornersShape12 else androidx.compose.ui.graphics.RectangleShape)
             ) {
                 AsyncImage(
                     // smaller thumbnails than the 1280x720 of the lists, the cards are small
@@ -354,27 +372,38 @@ internal fun StreamCard(
                     ),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = if (activePreview) Modifier.fillMaxSize().clip(CardTopCornersShape12) else Modifier.fillMaxSize()
                 )
-                val player = previewPlayer()
-                if (previewing && player != null && focused) {
+                if (activePreview) {
+                    val cornerRadiusPx = with(LocalDensity.current) { 12.dp.roundToPx() }
                     AndroidView(
                         factory = { context ->
                             TextureView(context).apply {
                                 isFocusable = false
                                 isFocusableInTouchMode = false
                                 importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                outlineProvider = object : android.view.ViewOutlineProvider() {
+                                    override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                                        // Extend bottom by cornerRadiusPx so only the top two corners are rounded natively
+                                        outline.setRoundRect(0, 0, view.width, view.height + cornerRadiusPx, cornerRadiusPx.toFloat())
+                                    }
+                                }
+                                clipToOutline = true
                                 previewTextureRef[0] = this
                             }
                         },
                         update = {
                             previewTextureRef[0] = it
-                            player.setVideoTextureView(it)
+                            if (it.tag !== player) {
+                                it.tag = player
+                                player.setVideoTextureView(it)
+                            }
                         },
                         onRelease = {
                             if (previewTextureRef[0] === it) {
                                 previewTextureRef[0] = null
                             }
+                            it.tag = null
                             runCatching { player.clearVideoTextureView(it) }
                         },
                         modifier = Modifier

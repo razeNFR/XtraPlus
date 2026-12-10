@@ -297,6 +297,10 @@ object C {
     const val TV_DPAD_UP_DOWN = "tv_dpad_up_down"
     const val TV_BUTTON_STREAM_LIST = "tv_button_stream_list"
     const val TV_BUTTON_STATS = "tv_button_stats"
+    const val TV_STATS_ENABLED = "tv_stats_enabled"
+    const val TV_STATS_FREE_ACTIVE = "tv_stats_free_active"
+    const val TV_STATS_FREE_X = "tv_stats_free_x"
+    const val TV_STATS_FREE_Y = "tv_stats_free_y"
     const val TV_BUTTON_CHAT_MESSAGE = "tv_button_chat_message"
     const val TV_BUTTON_MULTI_STREAM = "tv_button_multi_stream"
     const val TV_BUTTON_CHAT_LAYOUT = "tv_button_chat_layout"
@@ -429,6 +433,16 @@ object C {
     const val TV_CHAT_QR_TOKEN = "tv_chat_qr_token"
     /** TV: automatically start the local Wi-Fi QR phone chat server when opening a live stream (default false). */
     const val TV_CHAT_QR_AUTO_START = "tv_chat_qr_auto_start"
+
+    const val CHAT_PREDICTIONS_MODE = "chat_predictions_mode"
+
+    /** In-chat prediction banner mode: 0 = Off, 1 = On (30s), 2 = On (full duration, default). */
+    fun getChatPredictionsMode(prefs: android.content.SharedPreferences): Int {
+        if (prefs.contains(CHAT_PREDICTIONS_MODE)) {
+            return prefs.getInt(CHAT_PREDICTIONS_MODE, 2).coerceIn(0, 2)
+        }
+        return if (prefs.getBoolean(CHAT_PREDICTIONS_SHOW, true)) 2 else 0
+    }
 
     fun getTvPredictionsPopupMode(prefs: android.content.SharedPreferences): Int {
         if (prefs.contains(TV_CHAT_PREDICTIONS_MODE)) {

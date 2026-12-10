@@ -474,9 +474,9 @@
     <string name="buffer_for_playback_summary">Buffer needed to start playback in milliseconds</string>
     <string name="rebuffer_summary">Buffer needed to resume playback after running out of buffer in milliseconds</string>
     <string name="live_min_speed">Live minimum speed</string>
-    <string name="live_min_speed_summary">Minimum playback speed for streams as float</string>
+    <string name="live_min_speed_summary">直播最低播放速度（小数，如 0.97）。留空 = 固定 1.0x 速度，无自动追赶。</string>
     <string name="live_max_speed">Live maximum speed</string>
-    <string name="live_max_speed_summary">Maximum playback speed for streams as float</string>
+    <string name="live_max_speed_summary">直播最高播放速度（小数，如 1.03）。留空 = 固定 1.0x 速度，无自动追赶。</string>
     <string name="live_target_offset_summary">Offset from the live edge in milliseconds</string>
     <string name="hide_stream_previews">Hide stream previews</string>
     <string name="player_settings">Player</string>
@@ -1625,4 +1625,18 @@
     <string name="player_portrait_auto_vertical_summary">观看竖屏 (9:16) 直播时自动全屏显示并将聊天室叠加在底部</string>
     <string name="tv_prediction_must_accept_tos">Twitch 要求在下注频道点数前先在 twitch.tv 上接受一次竞猜条款</string>
     <string name="player_portrait_fullscreen_summary">在竖屏模式下显示切换按钮，以开启叠加聊天室的竖屏全屏模式</string>
+    <string name="tv_recover_vods">恢复回放</string>
+    <string name="tv_recover_vods_title">恢复未公开的视频回放</string>
+    <string name="tv_recover_vods_loading">正在获取最近的直播记录…</string>
+    <string name="tv_recover_vods_searching">正在搜索 Twitch 服务器…</string>
+    <string name="tv_recover_vods_empty">未找到此频道的隐藏或未公开回放。</string>
+    <string name="tv_recover_vods_not_found">此回放在 Twitch 服务器上已不可用。</string>
+    <string name="tv_recover_vods_error">无法连接回放恢复服务，请稍后再试。</string>
+    <string name="tv_live_speed_empty_summary">1.0x（固定，无自动追赶）</string>
+    <string name="tv_stats_on">统计信息 · 开</string>
+    <string name="tv_stats_off">统计信息 · 关</string>
+    <string name="tv_stats_mobile_move_hint">拖动统计信息以移动 · 点击此处保存</string>
+    <string name="tv_chat_predictions_in_chat">竞猜（聊天内）</string>
+    <string name="tv_prediction_hide_banner">隐藏横幅</string>
+    <string name="tv_prediction_banner_hidden">已隐藏竞猜横幅</string>
 </resources>

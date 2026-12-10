@@ -479,9 +479,9 @@
     <string name="buffer_for_playback_summary">Búfer necesario para iniciar reproducción (ms)</string>
     <string name="rebuffer_summary">Búfer necesario para reanudar reproducción después de agotarse (ms)</string>
     <string name="live_min_speed">Velocidad mínima del En vivo</string>
-    <string name="live_min_speed_summary">Velocidad máxima de reproducción (float)</string>
+    <string name="live_min_speed_summary">Velocidad mínima en directo como decimal (ej. 0.97). Vacío = velocidad fija 1.0x, sin ajuste automático.</string>
     <string name="live_max_speed">Velocidad máxima del En vivo</string>
-    <string name="live_max_speed_summary">Velocidad máxima de reproducción (float)</string>
+    <string name="live_max_speed_summary">Velocidad máxima en directo como decimal (ej. 1.03). Vacío = velocidad fija 1.0x, sin ajuste automático.</string>
     <string name="live_target_offset_summary">Desfase respecto al En vivo (ms)</string>
     <string name="hide_stream_previews">Ocultar las previas de las transmisiones</string>
     <string name="player_settings">Reproductor</string>
@@ -1630,4 +1630,18 @@
     <string name="player_portrait_auto_vertical_summary">Llena automáticamente la pantalla en vertical con chat superpuesto en directos verticales (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch requiere aceptar los términos de Predicciones una vez en twitch.tv antes de apostar</string>
     <string name="player_portrait_fullscreen_summary">Mostrar un botón en modo vertical para cambiar a pantalla completa vertical con chat superpuesto</string>
+    <string name="tv_recover_vods">Recuperar VODs</string>
+    <string name="tv_recover_vods_title">Recuperar VODs no listados</string>
+    <string name="tv_recover_vods_loading">Obteniendo directos recientes…</string>
+    <string name="tv_recover_vods_searching">Buscando en los servidores de Twitch…</string>
+    <string name="tv_recover_vods_empty">No se encontraron VODs ocultos ni no listados para este canal.</string>
+    <string name="tv_recover_vods_not_found">Este VOD ya no está disponible en los servidores de Twitch.</string>
+    <string name="tv_recover_vods_error">No se pudo conectar con el servicio de recuperación de VODs. Inténtalo más tarde.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (fija — sin ajuste automático)</string>
+    <string name="tv_stats_on">Estadísticas · SÍ</string>
+    <string name="tv_stats_off">Estadísticas · NO</string>
+    <string name="tv_stats_mobile_move_hint">Arrastra las estadísticas para mover · Toca aquí para guardar</string>
+    <string name="tv_chat_predictions_in_chat">Predicciones (en el chat)</string>
+    <string name="tv_prediction_hide_banner">Ocultar banner</string>
+    <string name="tv_prediction_banner_hidden">Banner de predicción oculto</string>
 </resources>

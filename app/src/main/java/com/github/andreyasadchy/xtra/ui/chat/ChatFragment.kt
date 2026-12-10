@@ -822,6 +822,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                     predictionLayout.visibility = View.GONE
                                     viewModel.predictionSecondsLeft.value = null
                                     viewModel.predictionTimer?.cancel()
+                                    viewModel.cancelPredictionTimeout()
+                                    lastChatPrediction = null
                                     viewModel.predictionClosed = true
                                     viewModel.hidePrediction.value = false
                                     (parentFragment as? PlayerFragment)?.onTvPredictionHidden(clearActive = true)
@@ -830,91 +832,16 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         }
                     }
                     predictionClose.setOnClickListener {
-                        predictionLayout.visibility = View.GONE
-                        viewModel.predictionSecondsLeft.value = null
-                        viewModel.predictionTimer?.cancel()
-                        viewModel.predictionClosed = true
+                        hidePredictionBannerManually()
                         (parentFragment as? PlayerFragment)?.onTvPredictionHidden(clearActive = false)
                     }
                     viewLifecycleOwner.lifecycleScope.launch {
                         repeatOnLifecycle(Lifecycle.State.STARTED) {
                             viewModel.prediction.collectLatest { prediction ->
                                 if (prediction != null) {
+                                    lastChatPrediction = prediction
                                     (parentFragment as? PlayerFragment)?.onTvPredictionEvent(prediction)
-                                    val showChatBanner = requireContext().prefs().getBoolean(C.CHAT_PREDICTIONS_SHOW, true)
-                                    if (!viewModel.predictionClosed && showChatBanner) {
-                                        when (prediction.status) {
-                                            "ACTIVE" -> {
-                                                predictionLayout.visibility = View.VISIBLE
-                                                predictionTitle.text = getString(R.string.prediction_title, prediction.title)
-                                                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
-                                                predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
-                                                    getString(
-                                                        R.string.prediction_outcome,
-                                                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
-                                                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
-                                                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
-                                                        it.title
-                                                    )
-                                                }
-                                                predictionStatus.visibility = View.VISIBLE
-                                            }
-                                            "LOCKED" -> {
-                                                predictionLayout.visibility = View.VISIBLE
-                                                predictionTitle.text = getString(R.string.prediction_title, prediction.title)
-                                                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
-                                                predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
-                                                    getString(
-                                                        R.string.prediction_outcome,
-                                                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
-                                                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
-                                                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
-                                                        it.title
-                                                    )
-                                                }
-                                                viewModel.predictionSecondsLeft.value = null
-                                                viewModel.predictionTimer?.cancel()
-                                                viewModel.startPredictionTimeout { predictionLayout.visibility = View.GONE }
-                                                predictionStatus.visibility = View.VISIBLE
-                                                predictionStatus.text = getString(R.string.prediction_locked)
-                                            }
-                                            "CANCELED", "CANCEL_PENDING", "RESOLVED", "RESOLVE_PENDING" -> {
-                                                predictionLayout.visibility = View.VISIBLE
-                                                predictionTitle.text = getString(R.string.prediction_title, prediction.title)
-                                                val resolved = prediction.status == "RESOLVED" || prediction.status == "RESOLVE_PENDING"
-                                                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
-                                                predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
-                                                    getString(
-                                                        if (resolved && prediction.winningOutcomeId != null && prediction.winningOutcomeId == it.id) {
-                                                            R.string.prediction_outcome_winner
-                                                        } else {
-                                                            R.string.prediction_outcome
-                                                        },
-                                                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
-                                                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
-                                                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
-                                                        it.title
-                                                    )
-                                                }
-                                                viewModel.predictionSecondsLeft.value = null
-                                                viewModel.predictionTimer?.cancel()
-                                                viewModel.startPredictionTimeout { predictionLayout.visibility = View.GONE }
-                                                if (resolved) {
-                                                    predictionStatus.visibility = View.GONE
-                                                } else {
-                                                    predictionStatus.visibility = View.VISIBLE
-                                                    predictionStatus.text = getString(R.string.prediction_refunded)
-                                                }
-                                            }
-                                            else -> {
-                                                predictionLayout.visibility = View.GONE
-                                                viewModel.predictionSecondsLeft.value = null
-                                                viewModel.predictionTimer?.cancel()
-                                                viewModel.predictionClosed = true
-                                                (parentFragment as? PlayerFragment)?.onTvPredictionHidden(clearActive = true)
-                                            }
-                                        }
-                                    }
+                                    renderChatPredictionBanner(prediction)
                                     viewModel.prediction.value = null
                                 }
                             }
@@ -2100,6 +2027,142 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             manuallyHiddenPinId = pin.id
         }
         refreshPinnedBanner()
+    }
+
+    private var lastChatPrediction: com.github.andreyasadchy.xtra.model.chat.Prediction? = null
+
+    fun isPredictionBannerVisible(): Boolean = _binding?.predictionLayout?.isVisible == true
+
+    fun hidePredictionBannerManually() {
+        val b = _binding ?: return
+        b.predictionLayout.visibility = View.GONE
+        viewModel.cancelPredictionTimeout()
+        viewModel.predictionClosed = true
+    }
+
+    fun refreshPredictionBannerMode() {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val mode = C.getChatPredictionsMode(ctx.prefs())
+        if (mode == 0) {
+            b.predictionLayout.visibility = View.GONE
+            viewModel.cancelPredictionTimeout()
+            return
+        }
+        val pred = lastChatPrediction ?: return
+        if (pred.status == "ACTIVE") {
+            if (mode == 2) {
+                viewModel.cancelPredictionTimeout()
+                viewModel.predictionAutoHiddenId = null
+                if (!viewModel.predictionClosed) {
+                    renderChatPredictionBanner(pred)
+                }
+            } else if (mode == 1 && !viewModel.predictionClosed) {
+                viewModel.predictionActiveTimerId = null
+                viewModel.predictionAutoHiddenId = null
+                renderChatPredictionBanner(pred)
+            }
+        }
+    }
+
+    private fun renderChatPredictionBanner(prediction: com.github.andreyasadchy.xtra.model.chat.Prediction) {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val mode = C.getChatPredictionsMode(ctx.prefs())
+        if (viewModel.predictionClosed || mode == 0) {
+            b.predictionLayout.visibility = View.GONE
+            return
+        }
+        val predId = prediction.id ?: prediction.title
+        when (prediction.status) {
+            "ACTIVE" -> {
+                if (mode == 1 && predId != null && viewModel.predictionAutoHiddenId == predId) {
+                    b.predictionLayout.visibility = View.GONE
+                    return
+                }
+                b.predictionLayout.visibility = View.VISIBLE
+                b.predictionTitle.text = getString(R.string.prediction_title, prediction.title)
+                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
+                b.predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
+                    getString(
+                        R.string.prediction_outcome,
+                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
+                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
+                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
+                        it.title
+                    )
+                }
+                b.predictionStatus.visibility = View.VISIBLE
+                if (mode == 1 && predId != null && viewModel.predictionActiveTimerId != predId) {
+                    viewModel.predictionActiveTimerId = predId
+                    viewModel.startPredictionTimeout(delaySeconds = 30) {
+                        viewModel.predictionAutoHiddenId = predId
+                        _binding?.predictionLayout?.visibility = View.GONE
+                    }
+                } else if (mode == 2) {
+                    viewModel.cancelPredictionTimeout()
+                }
+            }
+            "LOCKED" -> {
+                b.predictionLayout.visibility = View.VISIBLE
+                b.predictionTitle.text = getString(R.string.prediction_title, prediction.title)
+                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
+                b.predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
+                    getString(
+                        R.string.prediction_outcome,
+                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
+                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
+                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
+                        it.title
+                    )
+                }
+                viewModel.predictionSecondsLeft.value = null
+                viewModel.predictionTimer?.cancel()
+                viewModel.startPredictionTimeout(delaySeconds = 20) {
+                    _binding?.predictionLayout?.visibility = View.GONE
+                }
+                b.predictionStatus.visibility = View.VISIBLE
+                b.predictionStatus.text = getString(R.string.prediction_locked)
+            }
+            "CANCELED", "CANCEL_PENDING", "RESOLVED", "RESOLVE_PENDING" -> {
+                b.predictionLayout.visibility = View.VISIBLE
+                b.predictionTitle.text = getString(R.string.prediction_title, prediction.title)
+                val resolved = prediction.status == "RESOLVED" || prediction.status == "RESOLVE_PENDING"
+                val totalPoints = prediction.outcomes?.sumOf { it.totalPoints?.toLong() ?: 0 } ?: 0
+                b.predictionOutcomes.text = prediction.outcomes?.joinToString("\n") {
+                    getString(
+                        if (resolved && prediction.winningOutcomeId != null && prediction.winningOutcomeId == it.id) {
+                            R.string.prediction_outcome_winner
+                        } else {
+                            R.string.prediction_outcome
+                        },
+                        (((it.totalPoints ?: 0).toLong() * 100.0) / max(totalPoints, 1)).roundToInt(),
+                        it.totalPoints?.let { NumberFormat.getInstance().format(it) },
+                        it.totalUsers?.let { NumberFormat.getInstance().format(it) },
+                        it.title
+                    )
+                }
+                viewModel.predictionSecondsLeft.value = null
+                viewModel.predictionTimer?.cancel()
+                viewModel.startPredictionTimeout(delaySeconds = 20) {
+                    _binding?.predictionLayout?.visibility = View.GONE
+                }
+                if (resolved) {
+                    b.predictionStatus.visibility = View.GONE
+                } else {
+                    b.predictionStatus.visibility = View.VISIBLE
+                    b.predictionStatus.text = getString(R.string.prediction_refunded)
+                }
+            }
+            else -> {
+                b.predictionLayout.visibility = View.GONE
+                viewModel.predictionSecondsLeft.value = null
+                viewModel.predictionTimer?.cancel()
+                viewModel.cancelPredictionTimeout()
+                viewModel.predictionClosed = true
+                (parentFragment as? PlayerFragment)?.onTvPredictionHidden(clearActive = true)
+            }
+        }
     }
 
     fun refreshPinnedBanner() {

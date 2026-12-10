@@ -474,9 +474,9 @@
     <string name="buffer_for_playback_summary">Необходимый буфер для запуска воспроизведения в миллисекундах</string>
     <string name="rebuffer_summary">Необходимый буфер для продолжения воспроизведения после истечения буфера в миллисекундах</string>
     <string name="live_min_speed">Минимальная скорость в эфире</string>
-    <string name="live_min_speed_summary">Минимальная скорость воспроизведения трансляций в режиме потока</string>
+    <string name="live_min_speed_summary">Минимальная скорость прямого эфира (напр. 0.97). Пусто = фиксированная скорость 1.0x, без автонагона.</string>
     <string name="live_max_speed">Максимальная скорость в эфире</string>
-    <string name="live_max_speed_summary">Максимальная скорость воспроизведения трансляций в режиме потока</string>
+    <string name="live_max_speed_summary">Максимальная скорость прямого эфира (напр. 1.03). Пусто = фиксированная скорость 1.0x, без автонагона.</string>
     <string name="live_target_offset_summary">Смещение от границы прямого эфира в миллисекундах</string>
     <string name="hide_stream_previews">Скрыть миниатюры трансляций</string>
     <string name="player_settings">Проигрыватель</string>
@@ -1625,4 +1625,18 @@
     <string name="player_portrait_auto_vertical_summary">Автоматически разворачивать вертикальные (9:16) стримы на весь экран с чатом поверх видео</string>
     <string name="tv_prediction_must_accept_tos">Twitch требует один раз принять условия Прогнозов на twitch.tv перед ставкой</string>
     <string name="player_portrait_fullscreen_summary">Показывать кнопку в портретном режиме для переключения в вертикальный полноэкранный режим с чатом поверх видео</string>
+    <string name="tv_recover_vods">Восстановить VOD</string>
+    <string name="tv_recover_vods_title">Восстановить скрытые записи</string>
+    <string name="tv_recover_vods_loading">Загрузка недавних трансляций…</string>
+    <string name="tv_recover_vods_searching">Поиск на серверах Twitch…</string>
+    <string name="tv_recover_vods_empty">Скрытых или неопубликованных VOD для этого канала не найдено.</string>
+    <string name="tv_recover_vods_not_found">Эта запись VOD больше недоступна на серверах Twitch.</string>
+    <string name="tv_recover_vods_error">Не удалось подключиться к сервису восстановления VOD. Попробуйте позже.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (фикс. — без автонагона)</string>
+    <string name="tv_stats_on">Статистика · ВКЛ</string>
+    <string name="tv_stats_off">Статистика · ВЫКЛ</string>
+    <string name="tv_stats_mobile_move_hint">Перетащите статистику · Нажмите здесь, чтобы сохранить</string>
+    <string name="tv_chat_predictions_in_chat">Прогнозы (в чате)</string>
+    <string name="tv_prediction_hide_banner">Скрыть баннер</string>
+    <string name="tv_prediction_banner_hidden">Баннер прогноза скрыт</string>
 </resources>

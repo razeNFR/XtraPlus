@@ -475,9 +475,9 @@
     <string name="buffer_for_playback_summary">Buffer needed to start playback in milliseconds</string>
     <string name="rebuffer_summary">Buffer needed to resume playback after running out of buffer in milliseconds</string>
     <string name="live_min_speed">Live minimum speed</string>
-    <string name="live_min_speed_summary">Minimum playback speed for streams as float</string>
+    <string name="live_min_speed_summary">Kecepatan pemutaran siaran minimal (desimal, mis. 0.97). Kosong = kecepatan tetap 1.0x, tanpa penyesuaian otomatis.</string>
     <string name="live_max_speed">Live maximum speed</string>
-    <string name="live_max_speed_summary">Maximum playback speed for streams as float</string>
+    <string name="live_max_speed_summary">Kecepatan pemutaran siaran maksimal (desimal, mis. 1.03). Kosong = kecepatan tetap 1.0x, tanpa penyesuaian otomatis.</string>
     <string name="live_target_offset_summary">Offset from the live edge in milliseconds</string>
     <string name="hide_stream_previews">Hide stream previews</string>
     <string name="player_settings">Player</string>
@@ -1626,4 +1626,18 @@
     <string name="player_portrait_auto_vertical_summary">Otomatis memenuhi layar dalam mode potret dengan chat di bagian bawah saat menonton stream vertikal (9:16)</string>
     <string name="tv_prediction_must_accept_tos">Twitch mengharuskan Anda menyetujui ketentuan Prediksi sekali di twitch.tv sebelum bertaruh poin</string>
     <string name="player_portrait_fullscreen_summary">Tampilkan tombol di mode potret untuk beralih ke layar penuh vertikal dengan chat di bagian bawah</string>
+    <string name="tv_recover_vods">Pulihkan VOD</string>
+    <string name="tv_recover_vods_title">Pulihkan VOD tidak terdaftar</string>
+    <string name="tv_recover_vods_loading">Mengambil siaran terbaru…</string>
+    <string name="tv_recover_vods_searching">Mencari di server Twitch…</string>
+    <string name="tv_recover_vods_empty">Tidak ada VOD tersembunyi atau tidak terdaftar yang ditemukan untuk saluran ini.</string>
+    <string name="tv_recover_vods_not_found">VOD ini sudah tidak tersedia di server Twitch.</string>
+    <string name="tv_recover_vods_error">Tidak dapat menghubungi layanan pemulihan VOD. Silakan coba lagi nanti.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (tetap — tanpa kejar otomatis)</string>
+    <string name="tv_stats_on">Statistik · AKTIF</string>
+    <string name="tv_stats_off">Statistik · NONAKTIF</string>
+    <string name="tv_stats_mobile_move_hint">Seret statistik untuk memindahkan · Ketuk di sini untuk menyimpan</string>
+    <string name="tv_chat_predictions_in_chat">Prediksi (di obrolan)</string>
+    <string name="tv_prediction_hide_banner">Sembunyikan spanduk</string>
+    <string name="tv_prediction_banner_hidden">Spanduk prediksi disembunyikan</string>
 </resources>

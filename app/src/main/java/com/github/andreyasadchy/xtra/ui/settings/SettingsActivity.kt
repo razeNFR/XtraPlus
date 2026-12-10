@@ -1868,6 +1868,32 @@ class SettingsActivity : AppCompatActivity() {
                     true
                 }
             }
+            findPreference<Preference>("chat_predictions_mode_pref")?.apply {
+                val labels = arrayOf(
+                    getString(R.string.tv_chat_delay_off),
+                    getString(R.string.tv_chat_predictions_30s),
+                    getString(R.string.tv_chat_predictions_full),
+                )
+                summary = labels.getOrElse(C.getChatPredictionsMode(requireContext().prefs())) { labels[2] }
+                setOnPreferenceClickListener {
+                    val current = C.getChatPredictionsMode(requireContext().prefs())
+                    requireContext().getAlertDialogBuilder()
+                        .setTitle(R.string.tv_chat_predictions_in_chat)
+                        .setSingleChoiceItems(labels, current) { dialog, which ->
+                            val mode = which.coerceIn(0, 2)
+                            requireContext().prefs().edit {
+                                putInt(C.CHAT_PREDICTIONS_MODE, mode)
+                                putBoolean(C.CHAT_PREDICTIONS_SHOW, mode != 0)
+                            }
+                            summary = labels[mode]
+                            (activity as? SettingsActivity)?.setResult()
+                            dialog.dismiss()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                    true
+                }
+            }
             findPreference<Preference>(C.CHAT_BLOCKED_USERS)?.apply {
                 summary = com.github.andreyasadchy.xtra.util.chat.ChatBlocklist.summary(requireContext())
                 setOnPreferenceClickListener {
@@ -2217,6 +2243,41 @@ class SettingsActivity : AppCompatActivity() {
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.buffer_preferences, rootKey)
+            val integerBufferKeys = listOf(
+                C.PLAYER_BUFFER_MIN,
+                C.PLAYER_BUFFER_MAX,
+                C.PLAYER_BUFFER_PLAYBACK,
+                C.PLAYER_BUFFER_REBUFFER,
+                C.PLAYER_LIVE_TARGET_OFFSET,
+            )
+            integerBufferKeys.forEach { intKey ->
+                findPreference<EditTextPreference>(intKey)?.setOnBindEditTextListener { editText ->
+                    editText.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                    editText.setSelection(editText.text?.length ?: 0)
+                }
+            }
+            listOf(C.PLAYER_LIVE_MIN_SPEED, C.PLAYER_LIVE_MAX_SPEED).forEach { speedKey ->
+                findPreference<EditTextPreference>(speedKey)?.apply {
+                    summaryProvider = Preference.SummaryProvider<EditTextPreference> { pref ->
+                        pref.text?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: getString(R.string.tv_live_speed_empty_summary)
+                    }
+                    setOnBindEditTextListener { editText ->
+                        editText.inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                        editText.setSelection(editText.text?.length ?: 0)
+                    }
+                    setOnPreferenceChangeListener { _, newValue ->
+                        val raw = (newValue as? String).orEmpty()
+                        val normalized = com.github.andreyasadchy.xtra.ui.player.StatsForNerdsOverlayView.normalizeDecimalInput(raw)
+                        if (normalized != raw) {
+                            text = normalized
+                            false
+                        } else {
+                            true
+                        }
+                    }
+                }
+            }
             findPreference<ListPreference>(C.PLAYER_BUFFER_PRESET)?.setOnPreferenceChangeListener { _, newValue ->
                 val chosen = newValue as? String ?: return@setOnPreferenceChangeListener false
                 BufferPresets.applyPreset(requireContext().prefs(), chosen)

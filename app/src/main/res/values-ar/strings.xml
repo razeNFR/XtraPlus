@@ -474,9 +474,9 @@
     <string name="buffer_for_playback_summary">Buffer needed to start playback in milliseconds</string>
     <string name="rebuffer_summary">Buffer needed to resume playback after running out of buffer in milliseconds</string>
     <string name="live_min_speed">Live minimum speed</string>
-    <string name="live_min_speed_summary">Minimum playback speed for streams as float</string>
+    <string name="live_min_speed_summary">أدنى سرعة تشغيل للبث المباشر (عدد عشري، مثل 0.97). فارغ = سرعة ثابتة 1.0x دون تعويض تلقائي.</string>
     <string name="live_max_speed">Live maximum speed</string>
-    <string name="live_max_speed_summary">Maximum playback speed for streams as float</string>
+    <string name="live_max_speed_summary">أقصى سرعة تشغيل للبث المباشر (عدد عشري، مثل 1.03). فارغ = سرعة ثابتة 1.0x دون تعويض تلقائي.</string>
     <string name="live_target_offset_summary">Offset from the live edge in milliseconds</string>
     <string name="hide_stream_previews">Hide stream previews</string>
     <string name="player_settings">Player</string>
@@ -1625,4 +1625,18 @@
     <string name="player_portrait_auto_vertical_summary">ملء الشاشة تلقائياً في الوضع العمودي مع تراكب الدردشة عند مشاهدة بث عمودي (9:16)</string>
     <string name="tv_prediction_must_accept_tos">يتطلب Twitch قبول شروط التوقعات مرة واحدة على twitch.tv قبل المراهنة بنقاط القناة</string>
     <string name="player_portrait_fullscreen_summary">إظهار زر في الوضع العمودي للتبديل إلى ملء الشاشة العمودي مع تراكب الدردشة</string>
+    <string name="tv_recover_vods">استعادة التسجيلات</string>
+    <string name="tv_recover_vods_title">استعادة تسجيلات البث غير المدرجة</string>
+    <string name="tv_recover_vods_loading">جارٍ جلب البثوث الأخيرة…</string>
+    <string name="tv_recover_vods_searching">جارٍ البحث في خوادم Twitch…</string>
+    <string name="tv_recover_vods_empty">لم يتم العثور على تسجيلات مخفية أو غير مدرجة لهذه القناة.</string>
+    <string name="tv_recover_vods_not_found">هذا التسجيل لم يعد متوفراً على خوادم Twitch.</string>
+    <string name="tv_recover_vods_error">تعذر الوصول إلى خدمة استعادة التسجيلات. يرجى المحاولة لاحقاً.</string>
+    <string name="tv_live_speed_empty_summary">1.0x (ثابتة — دون تعويض تلقائي)</string>
+    <string name="tv_stats_on">الإحصائيات · تشغيل</string>
+    <string name="tv_stats_off">الإحصائيات · إيقاف</string>
+    <string name="tv_stats_mobile_move_hint">اسحب الإحصائيات للتحريك · اضغط هنا للحفظ</string>
+    <string name="tv_chat_predictions_in_chat">التوقعات (في الدردشة)</string>
+    <string name="tv_prediction_hide_banner">إخفاء الشريط</string>
+    <string name="tv_prediction_banner_hidden">تم إخفاء شريط التوقعات</string>
 </resources>

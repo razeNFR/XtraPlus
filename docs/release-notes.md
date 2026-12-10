@@ -1,30 +1,29 @@
-# XtraPlus 1.4.17
+# XtraPlus 1.4.18
 
 ### New Features
-- **Mobile Fullscreen Portrait Mode (Shorts / TikTok Style)**:
-  - Watch vertical/portrait streams (or any stream in portrait) full-screen on your phone with chat overlaid cleanly at the bottom over a dark gradient scrim, while keeping all player controls above the chat.
-  - Off by default — enable the **Vertical fullscreen** button in *Settings → Player → Player buttons* and/or **Auto fullscreen for vertical streams** in *Settings → Player*.
-- **Separate Default VOD Quality (TV & Mobile)**:
-  - Set an independent default resolution for VODs & Clips in *Settings → Player → Default VOD quality* (defaults to *Same as live*, unchanged by default) without overwriting your saved live stream quality — ideal for watching sped-up VODs at 720p on lighter boxes.
-- **TV Preview Quality Option (`160p` / `360p`)**:
-  - Choose between *360p (Standard)* and *160p (Lightweight)* for Home live previews under *Settings → XtraPlus → Previews → Preview quality*.
+- **Redesigned Compact & Movable Stats for Nerds Overlay (TV & Mobile)**:
+  - Compact 6-line dark glass card featuring a **real-time measured FPS counter**, real **live catch-up speed** (`1.03x auto` / `0.97x auto` / `1.0x`, plus `[guard]` / `[guard Swap+]` when the buffer safety floor kicks in), **`HW` / `SW` decoder badge**, measured bitrate, clean rebuffer counter (excluding internal Swap/quality transitions), network library, and a lightweight **30-second live Buffer vs Latency sparkline** (with a dashed line at your *Buffer for playback* threshold and a subtle `Swap+ ≥3s` indicator when Swap+ boosts the floor). Zero computation when closed.
+  - **Persistent ON/OFF toggle**: the HUD Stats button now clearly shows an active ON indicator (accent tint + green dot + `ON` / `OFF` tooltip) and keeps the overlay enabled across channel switches, stream reopenings, and restarts until turned off.
+  - **Edge-to-Edge Long-Press Free Move**: long-press the Stats button in the player HUD to move the Stats card anywhere on screen all the way to the screen edges (D-pad arrows + OK to save on Android TV, finger drag + tap pill to save on Mobile) with saved position persistence.
+- **In-Chat Prediction Display Limit & Quick Dismiss (TV & Mobile)**:
+  - New 3-mode **Predictions (in chat)** setting (*Off* / *On (30s)* / *On (full voting)* — defaults to full voting, unchanged by default) in *Settings → Chat* and inside the TV player's *Chat layout* panel so long 20-minute predictions no longer block the chat when set to 30s.
+  - Added a **Hide banner** button inside the TV player's *Polls & Predictions* panel to manually dismiss the current prediction banner both when chat is open and when chat is hidden (until the next prediction starts).
+- **On-Demand Unlisted VOD Recovery (TV & Mobile)**:
+  - Open any channel's **Videos** tab and select **Recover VODs** (native header pill on Android TV, action button on the sort bar on Mobile) to list only unlisted/hidden broadcasts (VODs already published on the channel are automatically filtered out) via `vodvod.top` and play them directly in XtraPlus's video player.
+  - Runs strictly on user demand with bounded parallel CDN checks and instant cancellation when closing or pressing Back, keeping idle CPU/RAM overhead at zero.
+  - Recovered VODs support quality switching, your saved Default VOD quality setting, playback speed, and local resume position.
+- **Mobile 9:16 Picture-in-Picture in Vertical Fullscreen Mode**:
+  - When **Vertical fullscreen** mode is active on mobile, entering Picture-in-Picture (via Home swipe, auto-enter on Android 12+, or PiP controls) now automatically retains a vertical **9:16** aspect ratio instead of cropping back to 16:9, and cleanly restores the overlaid chat when returning to the app.
 
-### Multi-Stream & Android TV Fixes
-- **Multi-Stream Decoder Compatibility Mode (Amlogic / Ugoos / Single-Decoder Boxes)**:
-  - Fixes random freezes where all multi-stream video tiles stop on a static frame while chats keep working on boxes that struggle with multiple hardware decoders (such as Ugoos AM9 Pro).
-  - Off by default (zero change for Nvidia Shield and other devices). **To enable it**: open *Settings → XtraPlus → Multi-stream quality → Decoder compatibility mode*, or toggle it directly inside the Multi-stream *Settings* panel (`Streams` tab) for an immediate reload.
-  - When enabled, forces H.264 and decodes secondary streams in software (capped at `480p30` for 2–3 streams / `360p30` for 4+ streams) while keeping the primary stream hardware-decoded.
-- **Favorites Live Row Fix on TV Home**:
-  - Favorited channels now always appear in the *Favorites* row on Home when live, even if they are beyond the first 30 followed channels, not followed, or in Guest mode.
-- **Global Android TV Background Audio Stop Fix**:
-  - Added a lightweight event-driven lifecycle guard so pressing Home on Android TV with *Keep sound on leave = Never* always stops stream audio immediately — even when leaving from Settings/Login or with Android's *Don't keep activities* developer option enabled.
-- **Smoother Android TV Home D-Pad Navigation**:
-  - Stopped synchronous preview frame bitmaps (`getBitmap`) from blocking the main thread on every D-pad focus change (now captured only when actually opening a stream), cached repeated card shapes & gradient brushes, marked Home Compose models `@Stable`, and added `contentType` to all Home `LazyRow`s.
-- **Fire TV / Fire OS 7 WebView Login Software Fallback**:
-  - When a WebView renderer crash occurs on Fire OS 7 / Fire TV Stick 4K Max, XtraPlus now automatically retries once inside a fresh software-rendered WebView (`LAYER_TYPE_SOFTWARE`) loading the lighter mobile Twitch login page with full D-pad remote support before falling back to activation code login. Never triggers on devices without WebView crashes.
-- **Clearer Predictions Terms Message (TV & Mobile)**:
-  - If Twitch rejects a channel points wager with `MUST_ACCEPT_TOS`, XtraPlus now explains clearly that Twitch requires accepting Predictions Terms once on `twitch.tv`.
+### Fixes & Improvements
+- **Smoother Live Video Previews on Android TV Home**:
+  - Fixed stuttering live previews on the Home screen on lighter Android TV boxes (such as Mi Box 3 / Mali-450 GPUs), where previews lagged on Home despite playing smoothly in Following.
+  - Removed Compose offscreen FBO clipping over the Home `TextureView` (replaced with native hardware `ViewOutlineProvider` rounded top corners), isolated the scrolling card title marquee onto its own graphics layer so 60fps text marquee ticks never invalidate the video layer, and guarded `setVideoTextureView` against redundant re-attachment on recomposition.
+- **Live Buffer Safety Guard & Numeric Keyboards in Buffer Settings (TV & Mobile)**:
+  - When custom live playback speeds (e.g. `0.97` / `1.03`) are configured under *Settings → Player → Buffer*, XtraPlus now caps automatic catch-up acceleration to `1.0x` whenever actual buffered duration drops below your configured **Buffer for playback** threshold (`2000 ms` by default, minimum `1000 ms`, automatically raised to `3000 ms` while Swap+ is active to preserve midroll headroom), and prevents Media3's internal live target offset from drifting above your configured target.
+  - Default and Stability presets remain completely unchanged (`1.0x` fixed speed), and live min/max speed descriptions clearly state that empty = fixed `1.0x` with no automatic catch-up.
+  - All Buffer settings fields now open a dedicated **numeric keyboard** (digits only for millisecond fields, digits + decimal point `.` with automatic comma conversion for live speeds), and Android TV edit dialogs now display each field's description hint.
 
 ### Install
-- **Direct APK**: Download the 1.4.17 APK below and install it over the previous version — your settings and account are kept.
+- **Direct APK**: Download the 1.4.18 APK below and install it over the previous version — your settings and account are kept.
 - **Android TV / Fire TV (Downloader app)**: Enter code **`8750269`** (or `aftv.news/8750269`) to always download the latest release automatically.
