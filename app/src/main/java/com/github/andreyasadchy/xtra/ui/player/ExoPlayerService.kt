@@ -230,7 +230,11 @@ class ExoPlayerService : BasePlaybackService() {
 
     private fun createLiveConfiguration(isSecondary: Boolean = false): MediaItem.LiveConfiguration {
         refreshCachedPlaybackBufferFloor()
-        return buildLiveConfiguration(this, swapPlusActiveOverride = if (isSecondary) false else swapPlusActiveForStream)
+        return buildLiveConfiguration(
+            this,
+            swapPlusActiveOverride = if (isSecondary) false else swapPlusActiveForStream,
+            allowCustomLiveSpeed = !isSecondary,
+        )
     }
 
     @Volatile
@@ -332,6 +336,10 @@ class ExoPlayerService : BasePlaybackService() {
             }
 
             override fun setTargetLiveOffsetOverrideUs(liveOffsetUs: Long) {
+                if (isSecondary) {
+                    delegate.setTargetLiveOffsetOverrideUs(liveOffsetUs)
+                    return
+                }
                 val sanitized = sanitizeLiveOffsetOverrideUs(
                     liveOffsetUs = liveOffsetUs,
                     maxTargetOffsetUs = configuredMaxTargetOffsetUs,
@@ -348,6 +356,14 @@ class ExoPlayerService : BasePlaybackService() {
 
             override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float {
                 val isVisibleOwner = if (isSecondary) isSwapping else !isSwapping
+                if (shouldForceNormalLiveSpeed(isSecondary = isSecondary, isAdBreakActive = false)) {
+                    bufferCatchUpActive = false
+                    if (isVisibleOwner) {
+                        liveAdjustedSpeed = 1.0f
+                        liveSpeedClampedByBuffer = false
+                    }
+                    return 1.0f
+                }
                 val catchUp = liveCatchUpSpeed
                 if (catchUp > 1.02f) {
                     bufferCatchUpActive = false
@@ -387,7 +403,7 @@ class ExoPlayerService : BasePlaybackService() {
                     return 1.0f
                 }
                 if (!isSecondary && !experimentalVodActive && configuredCustomMaxSpeed > 1.0f) {
-                    if (isAdBreakActive()) {
+                    if (shouldForceNormalLiveSpeed(isSecondary = false, isAdBreakActive = isAdBreakActive())) {
                         bufferCatchUpActive = false
                         if (isVisibleOwner) {
                             liveAdjustedSpeed = 1.0f
@@ -6286,15 +6302,24 @@ class ExoPlayerService : BasePlaybackService() {
         fun buildLiveConfiguration(
             context: android.content.Context,
             swapPlusActiveOverride: Boolean? = null,
+            allowCustomLiveSpeed: Boolean = true,
         ): MediaItem.LiveConfiguration =
             MediaItem.LiveConfiguration.Builder().apply {
                 val prefs = context.prefs()
-                val rawMin = prefs.getString(C.PLAYER_LIVE_MIN_SPEED, "")?.trim()?.toFloatOrNull()
-                    ?.takeIf { it.isFinite() && it > 0f }
-                    ?.coerceIn(0.01f, 10f)
-                val rawMax = prefs.getString(C.PLAYER_LIVE_MAX_SPEED, "")?.trim()?.toFloatOrNull()
-                    ?.takeIf { it.isFinite() && it > 0f }
-                    ?.coerceIn(0.01f, 10f)
+                val rawMin = if (allowCustomLiveSpeed) {
+                    prefs.getString(C.PLAYER_LIVE_MIN_SPEED, "")?.trim()?.toFloatOrNull()
+                        ?.takeIf { it.isFinite() && it > 0f }
+                        ?.coerceIn(0.01f, 10f)
+                } else {
+                    null
+                }
+                val rawMax = if (allowCustomLiveSpeed) {
+                    prefs.getString(C.PLAYER_LIVE_MAX_SPEED, "")?.trim()?.toFloatOrNull()
+                        ?.takeIf { it.isFinite() && it > 0f }
+                        ?.coerceIn(0.01f, 10f)
+                } else {
+                    null
+                }
                 val safeMin = when {
                     rawMin != null -> rawMin
                     rawMax != null && rawMax < 0.97f -> rawMax
@@ -6320,6 +6345,15 @@ class ExoPlayerService : BasePlaybackService() {
                 targetOffsetMs?.let { setTargetOffsetMs(it) }
                 maxOffsetMs?.let { setMaxOffsetMs(it) }
             }.build()
+
+        /**
+         * Returns true when live playback must stay at steady 1.0x without automatic catch-up or slowdown:
+         * on the secondary Swap backup player (`isSecondary`) or during an active ad break (Swap / Swap+).
+         */
+        internal fun shouldForceNormalLiveSpeed(
+            isSecondary: Boolean,
+            isAdBreakActive: Boolean,
+        ): Boolean = isSecondary || isAdBreakActive
 
         /**
          * Resolves `(targetOffsetMs, maxOffsetMs)` for Media3 `LiveConfiguration`.
