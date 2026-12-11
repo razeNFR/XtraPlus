@@ -484,8 +484,16 @@ class MultiStreamFragment : Fragment() {
                     setMediaCodecSelector(softwareFirstVideoCodecSelector)
                 }
             }
+        var tileRef: Tile? = null
         val player = ExoPlayer.Builder(requireContext(), renderersFactory)
             .setLoadControl(tileLoadControl)
+            .setLivePlaybackSpeedControl(
+                ExoPlayerService.createAuxiliaryLivePlaybackSpeedControl(
+                    context = requireContext(),
+                    isExperimentalVod = { tileRef?.experimentalVodActive == true },
+                    isAdBreakActive = { tileRef?.onBackup == true },
+                )
+            )
             .setHandleAudioBecomingNoisy(false)
             .setVideoChangeFrameRateStrategy(androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .build().apply {
@@ -495,6 +503,7 @@ class MultiStreamFragment : Fragment() {
                 setVideoTextureView(texture)
             }
         val tile = Tile(stream, tileView, player, label, adBadge, infoContainer, infoTop, infoTitle)
+        tileRef = tile
         // the frame and the name show as the others do (hidden a few seconds after the last key)
         label.alpha = chromeAlpha
         infoContainer.alpha = chromeAlpha
@@ -2968,6 +2977,7 @@ class MultiStreamFragment : Fragment() {
                             vod.masterUri,
                             slidingWindowOnly = true,
                             createdAtMs = vod.createdAtMs,
+                            allowCustomLiveSpeed = true,
                         )
                     )
                     player.repeatMode = Player.REPEAT_MODE_OFF
@@ -3028,10 +3038,16 @@ class MultiStreamFragment : Fragment() {
     }
 
     private fun buildTileLiveMediaItem(url: String): MediaItem {
-        return MediaItem.Builder()
+        val builder = MediaItem.Builder()
             .setUri(url)
             .setMimeType(MimeTypes.APPLICATION_M3U8)
-            .build()
+        context?.let { ctx ->
+            val (minSpeed, maxSpeed) = ExoPlayerService.resolveConfiguredLiveSpeedBounds(ctx)
+            if (minSpeed != null || maxSpeed != null) {
+                builder.setLiveConfiguration(ExoPlayerService.buildLiveConfiguration(ctx, swapPlusActiveOverride = false))
+            }
+        }
+        return builder.build()
     }
 
     private fun scheduleTileExperimentalUpgrade(
@@ -3080,6 +3096,7 @@ class MultiStreamFragment : Fragment() {
                                 vod.masterUri,
                                 slidingWindowOnly = true,
                                 createdAtMs = vod.createdAtMs,
+                                allowCustomLiveSpeed = true,
                             )
                         )
                         tile.player.repeatMode = Player.REPEAT_MODE_OFF

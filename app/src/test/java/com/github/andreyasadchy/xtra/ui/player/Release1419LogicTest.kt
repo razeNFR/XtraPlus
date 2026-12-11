@@ -777,6 +777,86 @@ class Release1419LogicTest {
         assertEquals("Rebuilt VOD sawtooth must NEVER yo-yo into 1.03x on +10s chunk spikes", 0, postSettleCatchUpCount)
         assertEquals("Rebuilt VOD sawtooth must stay stable without re-triggering 0.97x", 0, postSettleRebuildCount)
     }
+
+    @Test
+    fun auxiliaryVodLiveSpeed_catchesUpWithCapped14sRamGuardsSlowNetworkAndStays1xOnDefault() {
+        // Default / Stability preset (no custom speeds): strictly 1.0x regardless of edge or RAM
+        val defaultPreset = ExoPlayerService.computeAuxiliaryVodLiveSpeed(
+            vodEdgeTroughUs = 32_000_000L,
+            ramBufferedDurationUs = 1_000_000L,
+            maxSpeed = 1.0f,
+            wasCatchingUp = false,
+            minSpeed = 1.0f,
+            wasVodRebuilding = false,
+            wasRamRebuilding = false,
+            allowCatchUp = true,
+        )
+        assertEquals(1.0f, defaultPreset.speed, 0.0001f)
+        assertFalse(defaultPreset.catchingUp)
+        assertFalse(defaultPreset.ramRebuilding)
+
+        // PiP / MultiStream capped 14s RAM buffer at 32s behind VOD edge -> catches up at 1.03x (does NOT falsely slow down!)
+        val catchingUp = ExoPlayerService.computeAuxiliaryVodLiveSpeed(
+            vodEdgeTroughUs = 32_000_000L,
+            ramBufferedDurationUs = 14_000_000L,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 0.97f,
+            wasVodRebuilding = false,
+            wasRamRebuilding = false,
+            allowCatchUp = true,
+        )
+        assertEquals(1.03f, catchingUp.speed, 0.0001f)
+        assertTrue(catchingUp.catchingUp)
+        assertFalse(catchingUp.ramRebuilding)
+
+        // Settled at 18s VOD edge trough with 14s RAM buffer -> stays calmly at 1.0x
+        val settled = ExoPlayerService.computeAuxiliaryVodLiveSpeed(
+            vodEdgeTroughUs = 18_000_000L,
+            ramBufferedDurationUs = 14_000_000L,
+            maxSpeed = 1.03f,
+            wasCatchingUp = true,
+            minSpeed = 0.97f,
+            wasVodRebuilding = false,
+            wasRamRebuilding = false,
+            allowCatchUp = true,
+        )
+        assertEquals(1.0f, settled.speed, 0.0001f)
+        assertFalse(settled.catchingUp)
+        assertFalse(settled.vodRebuilding)
+        assertFalse(settled.ramRebuilding)
+
+        // Slow network drops RAM buffer below 1.4s even though VOD edge is 26s away -> immediately rebuilds RAM at 0.97x
+        val ramLow = ExoPlayerService.computeAuxiliaryVodLiveSpeed(
+            vodEdgeTroughUs = 26_000_000L,
+            ramBufferedDurationUs = 1_100_000L,
+            maxSpeed = 1.03f,
+            wasCatchingUp = true,
+            minSpeed = 0.97f,
+            wasVodRebuilding = false,
+            wasRamRebuilding = false,
+            allowCatchUp = true,
+        )
+        assertEquals(0.97f, ramLow.speed, 0.0001f)
+        assertTrue(ramLow.ramRebuilding)
+        assertFalse(ramLow.catchingUp)
+
+        // RAM buffer recovers to 2.2s (above 2.0s rebuild exit, below 2.5s catch-up min) -> holds safely at 1.0x
+        val ramRecovering = ExoPlayerService.computeAuxiliaryVodLiveSpeed(
+            vodEdgeTroughUs = 26_000_000L,
+            ramBufferedDurationUs = 2_200_000L,
+            maxSpeed = 1.03f,
+            wasCatchingUp = false,
+            minSpeed = 0.97f,
+            wasVodRebuilding = false,
+            wasRamRebuilding = true,
+            allowCatchUp = true,
+        )
+        assertEquals(1.0f, ramRecovering.speed, 0.0001f)
+        assertFalse(ramRecovering.ramRebuilding)
+        assertFalse(ramRecovering.catchingUp)
+    }
 }
+
 
 
