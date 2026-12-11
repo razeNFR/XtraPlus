@@ -161,13 +161,16 @@ object TvPreviewSource {
         val xtraModule = (context.applicationContext as XtraApp).xtraModule
         val prefs = context.prefs()
         return try {
+            val useAnonBackup = !includeAccountToken
             xtraModule.playerRepository.loadStreamPlaylistUrl(
                 context = context,
-                networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                gqlHeaders = if (platform == "web") {
-                    TwitchApiHelper.getGQLWebHeaders(context, includeAccountToken)
+                networkLibrary = if (useAnonBackup) C.OKHTTP else prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                gqlHeaders = if (useAnonBackup) {
+                    TwitchApiHelper.getAnonymousBackupGQLHeaders(context, platform)
+                } else if (TwitchApiHelper.usesWebClientIdForPlatform(platform)) {
+                    TwitchApiHelper.getGQLWebHeaders(context, true)
                 } else {
-                    TwitchApiHelper.getGQLHeaders(context, includeAccountToken)
+                    TwitchApiHelper.getGQLHeaders(context, true)
                 },
                 channelLogin = channelLogin,
                 platform = platform,
@@ -180,6 +183,7 @@ object TvPreviewSource {
                 proxyPassword = null,
                 proxyTimeout = null,
                 enableIntegrity = false,
+                deviceIdOverride = if (useAnonBackup) TwitchApiHelper.getAnonymousBackupDeviceId() else null,
             )
         } catch (e: Exception) {
             null
