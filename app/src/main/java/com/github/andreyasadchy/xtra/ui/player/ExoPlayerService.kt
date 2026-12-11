@@ -3115,6 +3115,14 @@ class ExoPlayerService : BasePlaybackService() {
 
     private fun isAdSegment(playlist: HlsMediaPlaylist, segment: HlsMediaPlaylist.Segment): Boolean {
         val segmentStartTime = playlist.startTimeUs + segment.relativeStartTimeUs
+        var streamSourceNotLive = false
+        for (tag in playlist.tags) {
+            if (tag.contains("X-TV-TWITCH-STREAM-SOURCE", ignoreCase = true)) {
+                val isLiveSource = tag.contains("X-TV-TWITCH-STREAM-SOURCE=\"live\"", ignoreCase = true) ||
+                    tag.contains("X-TV-TWITCH-STREAM-SOURCE=live", ignoreCase = true)
+                streamSourceNotLive = !isLiveSource
+            }
+        }
         val adRanges = playlist.interstitials.mapNotNull { dateRange ->
             val isAdRange = dateRange.id.startsWith("stitched-ad-", ignoreCase = true)
                 || dateRange.id.startsWith("ad-", ignoreCase = true)
@@ -3137,6 +3145,7 @@ class ExoPlayerService : BasePlaybackService() {
             segmentUrl = segment.url,
             segmentStartTimeUs = segmentStartTime,
             adRanges = adRanges,
+            streamSourceNotLive = streamSourceNotLive,
         )
     }
 
@@ -3146,20 +3155,212 @@ class ExoPlayerService : BasePlaybackService() {
     /** Proxies that returned HTTP 403 (geo-blocked / forbidden) on the current channel, skipped for this channel only. */
     private val geoBlockedProxiesForChannel = HashSet<String>()
 
+    private fun buildStatelessSwapHttpClient(timeoutMs: Long = 3_500L): okhttp3.OkHttpClient =
+        xtraModule.okHttpClient.value.newBuilder()
+            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
+            .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs + 500L, TimeUnit.MILLISECONDS)
+            .build()
+
+    private suspend fun fetchSwapPlaylistText(
+        client: okhttp3.OkHttpClient,
+        url: String,
+    ): Pair<Int, String?> = withContext(Dispatchers.IO) {
+        try {
+            client.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
+                val code = response.code
+                if (response.isSuccessful) {
+                    code to response.body.string()
+                } else {
+                    code to null
+                }
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            0 to null
+        }
+    }
+
     private fun startSecondaryPlayer(proxy: Boolean, silentRetry: Boolean = false) {
         val generation = streamGeneration
         val login = channelLogin
         secondaryLoadJob?.cancel()
         secondaryLoadJob = lifecycleScope.launch {
+            startAdMainWatch()
             val networkLibrary = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
             val streamProxy = if (proxy) {
                 streamProxyList?.getOrNull(currentStreamProxy)
             } else null
-            val videoSwap = if (!proxy) {
-                videoSwapList?.getOrNull(currentVideoSwapItem)
-            } else null
+
+            var resolvedSwap: VideoSwap? = null
+            var resolvedUrl: String? = null
+            var probedCount = 0
+
+            if (streamProxy != null) {
+                resolvedUrl = quality?.url
+                    ?: (this@ExoPlayerService.player?.currentManifest as? HlsManifest)?.mediaPlaylist?.baseUri
+                    ?: qualities?.firstOrNull { !it.url.isNullOrBlank() && it.name != VideoQuality.AUDIO_ONLY_QUALITY }?.url
+            } else if (!proxy) {
+                val proxyTimeoutMs = (prefs().getString(C.PROXY_TIMEOUT, "3000")?.toLongOrNull() ?: 3_000L).coerceIn(1_000L, 15_000L)
+                val statelessSwapClient = buildStatelessSwapHttpClient(timeoutMs = 3_500L)
+                val customProxyClient = buildStatelessSwapHttpClient(timeoutMs = proxyTimeoutMs)
+                val configuredCodecs = prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264")
+                val includeStreamTokenFallback = prefs().getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)
+
+                while (generation == streamGeneration && channelLogin == login && videoSwapActive && playingAds) {
+                    skipFailedAdProxies()
+                    val candidate = videoSwapList?.getOrNull(currentVideoSwapItem) ?: break
+                    probedCount++
+                    val isCustomAdProxy = candidate.platform == AD_PROXY_PLATFORM
+                    val label = if (isCustomAdProxy) {
+                        adProxyHost(candidate) ?: "proxy"
+                    } else {
+                        "${candidate.platform}/${candidate.playerType}"
+                    }
+                    val probeClient = if (isCustomAdProxy) customProxyClient else statelessSwapClient
+                    val swapNetworkLibrary = resolveSwapBackupNetworkLibrary(
+                        configuredNetworkLibrary = networkLibrary,
+                        isProxy = false,
+                        isCustomAdProxy = isCustomAdProxy,
+                    )
+
+                    // Custom ad proxy: use its URL directly. Anonymous Twitch VAFT backup: always request via
+                    // stateless OkHttp (no shared Cronet cookies or QUIC/HTTP2 session with the logged-in account)
+                    // while preserving the user's configured codecs (1440p/HEVC/AV1 stays intact).
+                    val masterUrl = if (isCustomAdProxy) {
+                        candidate.playerType
+                    } else {
+                        login?.let { chLogin ->
+                            suspend fun fetchSwapPlaylistUrl(includeAccountToken: Boolean): String? = try {
+                                xtraModule.playerRepository.loadStreamPlaylistUrl(
+                                    context = this@ExoPlayerService,
+                                    networkLibrary = swapNetworkLibrary,
+                                    gqlHeaders = getStreamTokenHeaders(
+                                        this@ExoPlayerService,
+                                        candidate.platform,
+                                        includeAccountToken = includeAccountToken,
+                                    ),
+                                    channelLogin = chLogin,
+                                    platform = candidate.platform,
+                                    playerType = candidate.playerType,
+                                    supportedCodecs = configuredCodecs,
+                                    proxyPlaybackAccessToken = false,
+                                    proxyHost = null,
+                                    proxyPort = null,
+                                    proxyUser = null,
+                                    proxyPassword = null,
+                                    proxyTimeout = null,
+                                    enableIntegrity = false,
+                                )
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                null
+                            }
+                            fetchSwapPlaylistUrl(includeAccountToken = false)
+                                ?: if (includeStreamTokenFallback) {
+                                    fetchSwapPlaylistUrl(includeAccountToken = true)
+                                } else {
+                                    null
+                                }
+                        }
+                    }
+
+                    if (masterUrl.isNullOrBlank()) {
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: token/url unavailable")
+                        adProxyHost(candidate)?.let { TvProxyStatus.markFailed(it) }
+                        currentVideoSwapItem += 1
+                        continue
+                    }
+
+                    val (masterStatus, masterText) = fetchSwapPlaylistText(probeClient, masterUrl)
+                    if (generation != streamGeneration || channelLogin != login || !videoSwapActive) {
+                        return@launch
+                    }
+                    if (masterText.isNullOrBlank()) {
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: master failed (http=$masterStatus)")
+                        if (masterStatus == 403) {
+                            adProxyHost(candidate)?.let { geoBlockedProxiesForChannel.add(it) }
+                        } else {
+                            adProxyHost(candidate)?.let { TvProxyStatus.markFailed(it) }
+                        }
+                        currentVideoSwapItem += 1
+                        continue
+                    }
+
+                    val variantUrl = pickClassicSwapVariantUrl(masterUrl, masterText)
+                    if (variantUrl.isNullOrBlank()) {
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: no playable variant")
+                        adProxyHost(candidate)?.let { TvProxyStatus.markFailed(it) }
+                        currentVideoSwapItem += 1
+                        continue
+                    }
+
+                    val isDirectMediaPlaylist = variantUrl == masterUrl && !masterText.contains("#EXT-X-STREAM-INF:")
+                    val (mediaStatus, mediaText) = if (isDirectMediaPlaylist) {
+                        masterStatus to masterText
+                    } else {
+                        fetchSwapPlaylistText(probeClient, variantUrl)
+                    }
+                    if (generation != streamGeneration || channelLogin != login || !videoSwapActive) {
+                        return@launch
+                    }
+                    if (mediaText.isNullOrBlank()) {
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: media failed (http=$mediaStatus)")
+                        if (mediaStatus == 403) {
+                            adProxyHost(candidate)?.let { geoBlockedProxiesForChannel.add(it) }
+                        } else {
+                            adProxyHost(candidate)?.let { TvProxyStatus.markFailed(it) }
+                        }
+                        currentVideoSwapItem += 1
+                        continue
+                    }
+
+                    if (!isBackupMediaPlaylistClean(variantUrl, mediaText)) {
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: ad detected in pre-check")
+                        currentVideoSwapItem += 1
+                        continue
+                    }
+
+                    android.util.Log.i("ClassicSwap", "Selected $login [$label]: clean backup ready")
+                    resolvedSwap = candidate
+                    resolvedUrl = variantUrl
+                    break
+                }
+            }
+
+            // Stream switched or ad break ended while probing in the background: exit without creating ExoPlayer
+            if (generation != streamGeneration || channelLogin != login || !(videoSwapActive || this@ExoPlayerService.proxyMediaPlaylist)) {
+                return@launch
+            }
+
+            val url = resolvedUrl
+            if (url == null) {
+                val hideAds = prefs().getBoolean(C.PLAYER_HIDE_ADS, false) || TvExperimentalAdblock.isSwapAdblockEnabled(this@ExoPlayerService)
+                val keepMainHidden = (playingAds || adDelayJob?.isActive == true) && hideAds
+                if (!proxy && videoSwapActive) {
+                    android.util.Log.i("ClassicSwap", "No clean backup on $login (probed=$probedCount) -> waiting overlay")
+                    stopVideoSwap = true
+                    if (!silentRetry && !hidden) {
+                        serviceListener?.toast(R.string.stopping_video_swap, Toast.LENGTH_SHORT)
+                    }
+                    secondaryLoadJob = null
+                    stopSecondaryPlayer(restoreMainPlayer = !keepMainHidden)
+                    hideAdFallback()
+                    scheduleVideoSwapRetry()
+                } else {
+                    secondaryLoadJob = null
+                    stopSecondaryPlayer(restoreMainPlayer = !keepMainHidden)
+                }
+                return@launch
+            }
+
+            val activeSwap = resolvedSwap
+            val activeSwapLabel = activeSwap?.let {
+                if (it.platform == AD_PROXY_PLATFORM) adProxyHost(it) ?: "proxy" else "${it.platform}/${it.playerType}"
+            } ?: streamProxy?.host ?: "backup"
             // statistics of the home: proxy or backup player type used once it actually plays without ads
-            var pendingSecondaryProxyStat: String? = streamProxy?.host ?: videoSwap?.let {
+            var pendingSecondaryProxyStat: String? = streamProxy?.host ?: activeSwap?.let {
                 if (it.platform == AD_PROXY_PLATFORM) it.playerType?.toUri()?.host?.removePrefix("www.") else it.playerType
             }
             var checkFirstSecondaryPlaylist = true
@@ -3204,15 +3405,18 @@ class ExoPlayerService : BasePlaybackService() {
 
                 override fun onPlayerError(error: PlaybackException) {
                     // the backup (a custom proxy that stopped answering in the middle of the ad...) fails: the next one
-                    if (!swapHandedOff && secondaryPlayer === player && videoSwap != null && videoSwapActive &&
+                    if (!swapHandedOff && secondaryPlayer === player && activeSwap != null && videoSwapActive &&
                         generation == streamGeneration && channelLogin == login &&
-                        videoSwapList?.getOrNull(currentVideoSwapItem) === videoSwap) {
+                        videoSwapList?.getOrNull(currentVideoSwapItem) === activeSwap) {
                         swapHandedOff = true
+                        player.volume = 0f
+                        player.playWhenReady = false
                         val code = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: 0
+                        android.util.Log.i("ClassicSwap", "Error on active backup $login [$activeSwapLabel] (http=$code) -> trying next")
                         if (code == 403) {
-                            adProxyHost(videoSwap)?.let { geoBlockedProxiesForChannel.add(it) }
+                            adProxyHost(activeSwap)?.let { geoBlockedProxiesForChannel.add(it) }
                         } else {
-                            adProxyHost(videoSwap)?.let { TvProxyStatus.markFailed(it) }
+                            adProxyHost(activeSwap)?.let { TvProxyStatus.markFailed(it) }
                         }
                         nextVideoSwap(silentRetry = silentRetry)
                     }
@@ -3231,6 +3435,8 @@ class ExoPlayerService : BasePlaybackService() {
                     }
                     if (ads) {
                         swapHandedOff = true
+                        player.volume = 0f
+                        player.playWhenReady = false
                         when {
                             proxyMediaPlaylist -> {
                                 currentStreamProxy += 1
@@ -3250,7 +3456,10 @@ class ExoPlayerService : BasePlaybackService() {
                                     }
                                 }
                             }
-                            videoSwapActive -> nextVideoSwap(silentRetry = silentRetry)
+                            videoSwapActive -> {
+                                android.util.Log.i("ClassicSwap", "Ad on active backup $login [$activeSwapLabel] -> trying next")
+                                nextVideoSwap(silentRetry = silentRetry)
+                            }
                         }
                     } else {
                         videoSwapRetryJob?.cancel()
@@ -3281,186 +3490,56 @@ class ExoPlayerService : BasePlaybackService() {
                 setLivePlaybackSpeedControl(createLivePlaybackSpeedControl(isSecondary = true))
             }.build()
             try {
-            player.addListener(playerListener)
-            player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
-                override fun onVideoDecoderInitialized(
-                    eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
-                    decoderName: String,
-                    initializedTimestampMs: Long,
-                    initializationDurationMs: Long,
-                ) {
-                    if (visiblePlayer === player) {
-                        activeVideoDecoderName = decoderName
-                    }
-                }
-
-                override fun onLoadCompleted(
-                    eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
-                    loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
-                    mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
-                ) {
-                    if (mediaLoadData.dataType == androidx.media3.common.C.DATA_TYPE_MEDIA &&
-                        visiblePlayer === player &&
-                        loadEventInfo.bytesLoaded > 0L
+                player.addListener(playerListener)
+                player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                    override fun onVideoDecoderInitialized(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        decoderName: String,
+                        initializedTimestampMs: Long,
+                        initializationDurationMs: Long,
                     ) {
-                        val segDurMs = mediaLoadData.mediaEndTimeMs - mediaLoadData.mediaStartTimeMs
-                        if (mediaLoadData.mediaStartTimeMs != androidx.media3.common.C.TIME_UNSET &&
-                            mediaLoadData.mediaEndTimeMs != androidx.media3.common.C.TIME_UNSET &&
-                            segDurMs in 200L..15_000L
+                        if (visiblePlayer === player) {
+                            activeVideoDecoderName = decoderName
+                        }
+                    }
+
+                    override fun onLoadCompleted(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                        mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                    ) {
+                        if (mediaLoadData.dataType == androidx.media3.common.C.DATA_TYPE_MEDIA &&
+                            visiblePlayer === player &&
+                            loadEventInfo.bytesLoaded > 0L
                         ) {
-                            measuredMediaBitrateBps = (loadEventInfo.bytesLoaded * 8L * 1000L) / segDurMs
+                            val segDurMs = mediaLoadData.mediaEndTimeMs - mediaLoadData.mediaStartTimeMs
+                            if (mediaLoadData.mediaStartTimeMs != androidx.media3.common.C.TIME_UNSET &&
+                                mediaLoadData.mediaEndTimeMs != androidx.media3.common.C.TIME_UNSET &&
+                                segDurMs in 200L..15_000L
+                            ) {
+                                measuredMediaBitrateBps = (loadEventInfo.bytesLoaded * 8L * 1000L) / segDurMs
+                            }
                         }
                     }
-                }
-            })
-            matchSecondaryQuality(player)
-            startAdMainWatch()
-            var playlistStatusCode = 0
-            val url = if (streamProxy != null) {
-                quality?.url
-                    ?: (this@ExoPlayerService.player?.currentManifest as? HlsManifest)?.mediaPlaylist?.baseUri
-                    ?: qualities?.firstOrNull { !it.url.isNullOrBlank() && it.name != VideoQuality.AUDIO_ONLY_QUALITY }?.url
-            } else {
-                if (videoSwap != null) {
-                    // a custom proxy while the ad plays: its playlist, else an anonymous VAFT backup token (without the account OAuth token,
-                    // which otherwise forces Twitch to stitch the exact same account-targeted ad pod onto autoplay/embed/popout)
-                    val playlistUrl = if (videoSwap.platform == AD_PROXY_PLATFORM) videoSwap.playerType else channelLogin?.let { channelLogin ->
-                        suspend fun fetchSwapPlaylistUrl(includeAccountToken: Boolean): String? = try {
-                            xtraModule.playerRepository.loadStreamPlaylistUrl(
-                                context = this@ExoPlayerService,
-                                networkLibrary = networkLibrary,
-                                gqlHeaders = getStreamTokenHeaders(
-                                    this@ExoPlayerService,
-                                    videoSwap.platform,
-                                    includeAccountToken = includeAccountToken,
-                                ),
-                                channelLogin = channelLogin,
-                                platform = videoSwap.platform,
-                                playerType = videoSwap.playerType,
-                                supportedCodecs = prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264"),
-                                proxyPlaybackAccessToken = false,
-                                proxyHost = null,
-                                proxyPort = null,
-                                proxyUser = null,
-                                proxyPassword = null,
-                                proxyTimeout = null,
-                                enableIntegrity = false
-                            )
-                        } catch (e: Exception) {
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            null
-                        }
-                        fetchSwapPlaylistUrl(includeAccountToken = false)
-                            ?: if (prefs().getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)) {
-                                fetchSwapPlaylistUrl(includeAccountToken = true)
-                            } else {
-                                null
-                            }
-                    }
-                    val playlist = if (playlistUrl != null) {
-                        withContext(Dispatchers.IO) {
-                            try {
-                                when {
-                                    networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
-                                        val response = suspendCancellableCoroutine { continuation ->
-                                            val timeout = NetworkUtils.HttpEngineTimeout()
-                                            val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
-                                                playlistUrl,
-                                                xtraModule.cronetExecutor.value,
-                                                NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                                            ).build()
-                                            timeout.start(request, continuation)
-                                            request.start()
-                                            continuation.invokeOnCancellation {
-                                                request.cancel()
-                                                timeout.stop()
-                                            }
-                                        }
-                                        playlistStatusCode = response.info.httpStatusCode
-                                        if (playlistStatusCode in 200..299) {
-                                            response.body.decodeToString()
-                                        } else null
-                                    }
-                                    networkLibrary == C.CRONET && xtraModule.cronetEngine.value != null -> {
-                                        val response = suspendCancellableCoroutine { continuation ->
-                                            val timeout = NetworkUtils.CronetTimeout()
-                                            val request = xtraModule.cronetEngine.value!!.newUrlRequestBuilder(
-                                                playlistUrl,
-                                                NetworkUtils.ByteArrayCronetCallback(continuation, timeout),
-                                                xtraModule.cronetExecutor.value
-                                            ).build()
-                                            timeout.start(request, continuation)
-                                            request.start()
-                                            continuation.invokeOnCancellation {
-                                                request.cancel()
-                                                timeout.stop()
-                                            }
-                                        }
-                                        playlistStatusCode = response.info.httpStatusCode
-                                        if (playlistStatusCode in 200..299) {
-                                            response.body.decodeToString()
-                                        } else null
-                                    }
-                                    else -> {
-                                        xtraModule.okHttpClient.value.newCall(Request.Builder().url(playlistUrl).build()).executeAsync().use { response ->
-                                            playlistStatusCode = response.code
-                                            if (response.isSuccessful) {
-                                                response.body.string()
-                                            } else null
-                                        }
-                                    }
-                                }
-                            } catch (e: Exception) {
-                                if (e is kotlinx.coroutines.CancellationException) throw e
-                                null
-                            }
-                        }
-                    } else null
-                    if (!playlist.isNullOrBlank()) {
-                        val stableVariantIds = Regex("STABLE-VARIANT-ID=\"(.+?)\"").findAll(playlist).mapNotNull { it.groups[1]?.value }.toList()
-                        val resolutions = Regex("RESOLUTION=(\\d+x\\d+)").findAll(playlist).mapNotNull { it.groups[1]?.value }.toList()
-                        val frameRates = Regex("FRAME-RATE=([\\d.]+)\\b").findAll(playlist).mapNotNull { it.groups[1]?.value?.toFloatOrNull() }.toList()
-                        val bitrates = Regex("BANDWIDTH=(\\d+)\\b").findAll(playlist).mapNotNull { it.groups[1]?.value?.toIntOrNull() }.toList()
-                        val codecs = Regex("CODECS=\"(.+?)\"").findAll(playlist).mapNotNull { it.groups[1]?.value }.toList()
-                        val urls = Regex("https://.*\\.m3u8").findAll(playlist).map(MatchResult::value).toList()
-                        val list = stableVariantIds.mapIndexedNotNull { index, variantId ->
-                            urls.getOrNull(index)?.let { url ->
-                                if (!variantId.endsWith("-portrait")) {
-                                    VideoQuality(variantId, resolutions.getOrNull(index)?.substringAfter('x')?.toIntOrNull(), frameRates.getOrNull(index), bitrates.getOrNull(index), codecs.getOrNull(index), url)
-                                } else null
-                            }
-                        }
-                        val qualities = list
-                            .sortedByDescending { it.bitrate }
-                            .sortedByDescending { it.frameRate }
-                            .sortedByDescending { it.resolution }
-                            .toMutableList().apply {
-                                find { it.name.equals("source", true) }?.let { source ->
-                                    remove(source)
-                                    add(0, VideoQuality(VideoQuality.SOURCE_QUALITY, source.resolution, source.frameRate, source.bitrate, source.codecs, source.url))
-                                }
-                                find { it.name?.startsWith("audio", true) == true }?.let { audio ->
-                                    remove(audio)
-                                    add(VideoQuality(VideoQuality.AUDIO_ONLY_QUALITY, audio.resolution, audio.frameRate, audio.bitrate, audio.codecs, audio.url))
-                                }
-                            }
-                        qualities.firstOrNull()?.url
-                    } else null
-                } else null
-            }
-            if (url != null) {
+                })
+                matchSecondaryQuality(player)
                 val proxyTimeout = prefs().getString(C.PROXY_TIMEOUT, "3000")?.toIntOrNull() ?: 3000
                 val proxyHost = streamProxy?.host
                 val proxyPort = streamProxy?.port
                 val proxyUser = streamProxy?.username
                 val proxyPassword = streamProxy?.password
                 val proxyMediaPlaylist = streamProxy?.proxyMediaPlaylist == true && !proxyHost.isNullOrBlank()
+                val effectiveNetworkLibrary = resolveSwapBackupNetworkLibrary(
+                    configuredNetworkLibrary = networkLibrary,
+                    isProxy = proxy,
+                    isCustomAdProxy = activeSwap?.platform == AD_PROXY_PLATFORM,
+                )
                 player.setMediaSource(
                     HlsMediaSource.Factory(
                         DefaultDataSource.Factory(
                             this@ExoPlayerService,
                             when {
-                                networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
+                                effectiveNetworkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
                                     val proxyClient = if (proxyMediaPlaylist && !proxyHost.isNullOrBlank() && proxyPort != null) {
                                         xtraModule.getOrCreateProxyHttpEngine(application, proxyHost, proxyPort, proxyUser, proxyPassword)
                                     } else null
@@ -3492,7 +3571,7 @@ class ExoPlayerService : BasePlaybackService() {
                                         mediaPlaylistProxyOkHttpClient
                                     ) { this@ExoPlayerService.proxyMediaPlaylist }
                                 }
-                                networkLibrary == C.CRONET && xtraModule.cronetEngine.value != null -> {
+                                effectiveNetworkLibrary == C.CRONET && xtraModule.cronetEngine.value != null -> {
                                     val proxyClient = if (proxyMediaPlaylist && !proxyHost.isNullOrBlank() && proxyPort != null) {
                                         xtraModule.getOrCreateProxyCronetEngine(application, proxyHost, proxyPort, proxyUser, proxyPassword)
                                     } else null
@@ -3596,22 +3675,6 @@ class ExoPlayerService : BasePlaybackService() {
                 if (previous != null && previous !== player) {
                     previous.release()
                 }
-            } else if (generation == streamGeneration && videoSwap != null && videoSwapActive && channelLogin == login) {
-                // its playlist did not load (a custom proxy offline or 403 geo-blocked...): the next backup, like when the ad comes through
-                player.release()
-                if (playlistStatusCode == 403) {
-                    adProxyHost(videoSwap)?.let { geoBlockedProxiesForChannel.add(it) }
-                } else {
-                    adProxyHost(videoSwap)?.let { TvProxyStatus.markFailed(it) }
-                }
-                nextVideoSwap(silentRetry = silentRetry)
-            } else if (generation == streamGeneration) {
-                player.release()
-                val hideAds = prefs().getBoolean(C.PLAYER_HIDE_ADS, false) || TvExperimentalAdblock.isSwapAdblockEnabled(this@ExoPlayerService)
-                stopSecondaryPlayer(restoreMainPlayer = !(playingAds && hideAds))
-            } else {
-                player.release()
-            }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 if (secondaryPlayer !== player) {
                     runCatching { player.release() }
@@ -6356,19 +6419,34 @@ class ExoPlayerService : BasePlaybackService() {
             "extremereach", "sizmek", "twitch", "google", "spotx", "magnite",
             "pubmatic", "xandr", "springserve", "flashtalking", "jivox", "celtra", "vast",
         )
+        private val NUMERIC_AD_TITLE_REGEX = Regex("""^\d{6,}$""")
+        private val SWAP_STABLE_VARIANT_ID_REGEX = Regex("""STABLE-VARIANT-ID="([^"]+)"""")
+        private val SWAP_VIDEO_GROUP_REGEX = Regex("""VIDEO="([^"]+)"""")
+        private val SWAP_RESOLUTION_REGEX = Regex("""RESOLUTION=(\d+)x(\d+)""", RegexOption.IGNORE_CASE)
+        private val SWAP_FRAME_RATE_REGEX = Regex("""FRAME-RATE=([\d.]+)\b""", RegexOption.IGNORE_CASE)
+        private val SWAP_BANDWIDTH_REGEX = Regex("""BANDWIDTH=(\d+)\b""", RegexOption.IGNORE_CASE)
 
         /**
          * Classifies an HLS segment as ad vs live content for classic Swap / Proxy ad blocking,
-         * matching stitched segment URLs, open or bounded ad DATERANGEs, and Twitch ad #EXTINF titles.
+         * matching stitched segment URLs, open or bounded ad DATERANGEs, Twitch ad #EXTINF titles,
+         * numeric ad creative titles, and non-live stream-source markers.
          */
         internal fun isAdSegmentMeta(
             segmentTitle: String?,
             segmentUrl: String?,
             segmentStartTimeUs: Long,
             adRanges: List<AdDateRangeWindow>,
+            streamSourceNotLive: Boolean = false,
         ): Boolean {
             val url = segmentUrl?.lowercase().orEmpty()
-            if (url.contains("/stitched/") || url.contains("stitched-ad") || url.contains("twitch-stitched-ad")) {
+            if (url.contains("/stitched/") ||
+                url.contains("stitched-ad") ||
+                url.contains("twitch-stitched-ad") ||
+                url.contains("amazon-adsystem") ||
+                url.contains("/ad/") ||
+                url.contains("/ads/") ||
+                url.contains("adsegment")
+            ) {
                 return true
             }
             val rawTitle = segmentTitle?.trim().orEmpty()
@@ -6377,6 +6455,7 @@ class ExoPlayerService : BasePlaybackService() {
                 val prefix = rawTitle.substringBefore('|').trim().lowercase()
                 if (prefix in KNOWN_AD_BRANDS ||
                     (rawTitle.contains('|') && !prefix.startsWith("live")) ||
+                    NUMERIC_AD_TITLE_REGEX.matches(rawTitle) ||
                     rawTitle.contains("stitched", ignoreCase = true) ||
                     rawTitle.contains("commercial", ignoreCase = true) ||
                     rawTitle.contains("preroll", ignoreCase = true) ||
@@ -6384,6 +6463,9 @@ class ExoPlayerService : BasePlaybackService() {
                 ) {
                     return true
                 }
+            }
+            if (streamSourceNotLive && !isExplicitLiveTitle) {
+                return true
             }
             for (range in adRanges) {
                 val endUs = range.endUs
@@ -6394,6 +6476,105 @@ class ExoPlayerService : BasePlaybackService() {
                 }
             }
             return false
+        }
+
+        /**
+         * Resolves which HTTP library the secondary ad-blocker player should use:
+         * anonymous Twitch VAFT backups always use stateless [C.OKHTTP] (no cookies, no shared Cronet/HttpEngine
+         * QUIC or HTTP/2 connection with the logged-in main session), while Stream Proxies and Custom Proxies
+         * keep [configuredNetworkLibrary].
+         */
+        internal fun resolveSwapBackupNetworkLibrary(
+            configuredNetworkLibrary: String?,
+            isProxy: Boolean,
+            isCustomAdProxy: Boolean,
+        ): String? = if (!isProxy && !isCustomAdProxy) {
+            C.OKHTTP
+        } else {
+            configuredNetworkLibrary
+        }
+
+        /**
+         * Extracts the highest-quality non-portrait, non-audio variant URL from a Classic Swap backup master
+         * playlist (or returns [masterUrl] directly if a custom proxy served a media playlist).
+         * Parses each `#EXT-X-STREAM-INF` paired directly with its following URL line to prevent index drift.
+         */
+        internal fun pickClassicSwapVariantUrl(masterUrl: String, masterText: String): String? {
+            if (masterText.isBlank()) return null
+            if (!masterText.contains("#EXT-X-STREAM-INF:")) {
+                return if (masterText.contains("#EXTINF:")) masterUrl else null
+            }
+            val lines = masterText.split("\r\n", "\n")
+            data class Candidate(
+                val url: String,
+                val isSource: Boolean,
+                val isAudioOnly: Boolean,
+                val height: Int,
+                val frameRate: Float,
+                val bandwidth: Int,
+            )
+            val candidates = ArrayList<Candidate>()
+            var i = 0
+            while (i < lines.size) {
+                val trimmed = lines[i].trim()
+                if (trimmed.startsWith("#EXT-X-STREAM-INF:")) {
+                    var nextIdx = i + 1
+                    while (nextIdx < lines.size && (lines[nextIdx].isBlank() || lines[nextIdx].trim().startsWith("#"))) {
+                        nextIdx++
+                    }
+                    val rawUrl = lines.getOrNull(nextIdx)?.trim().orEmpty()
+                    if (rawUrl.isNotEmpty()) {
+                        val variantId = SWAP_STABLE_VARIANT_ID_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty()
+                        val videoGroup = SWAP_VIDEO_GROUP_REGEX.find(trimmed)?.groupValues?.get(1).orEmpty()
+                        val resMatch = SWAP_RESOLUTION_REGEX.find(trimmed)
+                        val width = resMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                        val height = resMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
+                        val isPortrait = variantId.endsWith("-portrait", ignoreCase = true) ||
+                            (trimmed.contains("IVS-GROUPS", ignoreCase = true) && trimmed.contains("portrait", ignoreCase = true)) ||
+                            (width > 0 && height > width)
+                        if (!isPortrait) {
+                            val fps = SWAP_FRAME_RATE_REGEX.find(trimmed)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+                            val bw = SWAP_BANDWIDTH_REGEX.find(trimmed)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            val isAudioOnly = variantId.startsWith("audio", ignoreCase = true) ||
+                                videoGroup.startsWith("audio", ignoreCase = true) ||
+                                (height == 0 && !trimmed.contains("RESOLUTION=", ignoreCase = true))
+                            val isSource = variantId.equals("source", ignoreCase = true) ||
+                                videoGroup.equals("chunked", ignoreCase = true)
+                            val resolvedUrl = com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock.resolveAbsoluteUrl(masterUrl, rawUrl)
+                            candidates.add(Candidate(resolvedUrl, isSource, isAudioOnly, height, fps, bw))
+                        }
+                    }
+                    i = nextIdx + 1
+                    continue
+                }
+                i++
+            }
+            if (candidates.isEmpty()) return null
+            val videoOnly = candidates.filterNot { it.isAudioOnly }
+            val pool = if (videoOnly.isNotEmpty()) videoOnly else candidates
+            return pool.minWithOrNull(
+                compareByDescending<Candidate> { it.isSource }
+                    .thenByDescending { it.height }
+                    .thenByDescending { it.frameRate }
+                    .thenByDescending { it.bandwidth }
+            )?.url
+        }
+
+        /**
+         * Pre-checks a candidate backup's media playlist text before opening ExoPlayer or attaching it to the
+         * display surface, rejecting empty, ad-containing, or ad-prefetch playlists silently in the background.
+         */
+        internal fun isBackupMediaPlaylistClean(playlistUrl: String, mediaPlaylistText: String): Boolean {
+            if (mediaPlaylistText.isBlank()) return false
+            val parsed = com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock
+                .parseAndClassifyMediaPlaylist(playlistUrl, mediaPlaylistText)
+            if (parsed.verdict != com.github.andreyasadchy.xtra.ui.tv.TvShadowAdblock.PlaylistVerdict.CLEAN) {
+                return false
+            }
+            if (parsed.hasPrefetchAd) {
+                return false
+            }
+            return parsed.segments.isNotEmpty()
         }
 
         /**
