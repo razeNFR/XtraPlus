@@ -527,4 +527,66 @@ class Release1420AdblockTest {
         assertEquals("channel_home_live · 720p", TvShadowAdblock.formatShadowSourceLabel("web/channel_home_live", 720))
         assertEquals("EU Luminous · 1080p", TvShadowAdblock.formatShadowSourceLabel("EU Luminous", 1080))
     }
+
+    // -------------------------------------------------------------------------
+    // 8. Fast ad-free live TV previews (variant pick + direct-only candidates)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun previewVariantSelection_picksExactTargetResolutionAndIgnoresAudioOnlyAndPortrait() {
+        val masterUrl = "https://usher.ttvnw.net/api/v2/channel/hls/test.m3u8"
+        val masterText = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS="mp4a.40.2",VIDEO="audio_only"
+            https://edge.ttvnw.net/audio_only.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=600000,RESOLUTION=284x160,CODECS="avc1.4D4015,mp4a.40.2",FRAME-RATE=30.000
+            https://edge.ttvnw.net/160p30.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=640x360,CODECS="avc1.4D401E,mp4a.40.2",FRAME-RATE=30.000
+            https://edge.ttvnw.net/360p30.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=854x480,CODECS="avc1.4D401F,mp4a.40.2",FRAME-RATE=30.000
+            https://edge.ttvnw.net/480p30.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=4500000,RESOLUTION=360x640,CODECS="avc1.4D401F,mp4a.40.2",FRAME-RATE=60.000
+            https://edge.ttvnw.net/portrait_360x640.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=6500000,RESOLUTION=1920x1080,CODECS="avc1.64002A,mp4a.40.2",FRAME-RATE=60.000
+            https://edge.ttvnw.net/1080p60.m3u8
+        """.trimIndent()
+
+        assertEquals(
+            "https://edge.ttvnw.net/360p30.m3u8",
+            com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.pickPreviewVariantUrl(masterUrl, masterText, maxHeight = 360),
+        )
+        assertEquals(
+            "https://edge.ttvnw.net/160p30.m3u8",
+            com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.pickPreviewVariantUrl(masterUrl, masterText, maxHeight = 160),
+        )
+        assertEquals(
+            "https://edge.ttvnw.net/480p30.m3u8",
+            com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.pickPreviewVariantUrl(masterUrl, masterText, maxHeight = 480),
+        )
+    }
+
+    @Test
+    fun previewAnonymousCandidates_stayCompactDirectOnlyAndPromoteOnlyDirectWinners() {
+        val base = com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.buildPreviewAnonymousCandidates()
+        assertEquals(5, base.size)
+        assertTrue(base.none { it.isProxy })
+        assertEquals(TwitchApiHelper.ANDROID_MOBILE_CLIENT_ID, base[0].clientIdOverride)
+
+        // Direct winner promoted to #1 for faster browsing
+        val iosKey = base.first { it.platform == "ios" && it.playerType == "site" }.key
+        val withDirectWinner = com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.buildPreviewAnonymousCandidates(
+            winnerKey = iosKey,
+            winnerIsProxy = false,
+        )
+        assertEquals(iosKey, withDirectWinner[0].key)
+        assertEquals(base.size, withDirectWinner.size)
+
+        // Proxy winner NEVER enters scrolling previews
+        val withProxyWinner = com.github.andreyasadchy.xtra.ui.tv.TvPreviewSource.buildPreviewAnonymousCandidates(
+            winnerKey = "proxy:eu.luminous.dev",
+            winnerIsProxy = true,
+        )
+        assertEquals(base.map { it.key }, withProxyWinner.map { it.key })
+        assertTrue(withProxyWinner.none { it.isProxy })
+    }
 }
