@@ -67,6 +67,11 @@ object TvShadowAdblock {
 
     private val SHADOW_PLAYER_TYPES = listOf(
         "web" to "frontpage",
+        "ps5" to "site",
+        "ios" to "site",
+        "web" to "mobile_web",
+        "web" to "channel_home_live",
+        "web" to "dashboard",
         "web" to "embed",
         "web" to "thunderdome",
         "android" to "autoplay",
@@ -1851,21 +1856,20 @@ object TvShadowAdblock {
         }
 
         var codecMismatchCount = 0
+        val triedSummary = ArrayList<String>(SHADOW_PLAYER_TYPES.size)
         for ((platform, playerType) in SHADOW_PLAYER_TYPES) {
             if (desiredFamily.isNotEmpty() && desiredFamily != "avc1" && codecMismatchCount >= 2) {
                 break
             }
+            val label = "$platform/$playerType"
+            var lastReason = "token"
             for (codecs in codecAttempts) {
                 val masterUrl = runCatching {
                     withTimeoutOrNull(SHADOW_REQUEST_TIMEOUT_MS) {
                         xtraModule.playerRepository.loadStreamPlaylistUrl(
                             context = appCtx,
                             networkLibrary = C.OKHTTP,
-                            gqlHeaders = (if (platform == "web") {
-                                TwitchApiHelper.getGQLWebHeaders(appCtx, includeToken = false)
-                            } else {
-                                TwitchApiHelper.getGQLHeaders(appCtx, includeToken = false)
-                            }).filterKeys { !it.equals(C.HEADER_TOKEN, ignoreCase = true) },
+                            gqlHeaders = TwitchApiHelper.getAnonymousBackupGQLHeaders(appCtx, platform),
                             channelLogin = state.login,
                             platform = platform,
                             playerType = playerType,
@@ -1879,11 +1883,22 @@ object TvShadowAdblock {
                             enableIntegrity = false,
                         )
                     }
-                }.getOrNull() ?: continue
+                }.getOrNull()
+                if (masterUrl == null) {
+                    lastReason = "token"
+                    continue
+                }
 
-                val masterText = fetchText(client, masterUrl) ?: continue
+                val masterText = fetchText(client, masterUrl)
+                if (masterText == null) {
+                    lastReason = "master"
+                    continue
+                }
                 val (_, variants) = filterMasterAndExtractVariants(masterUrl, masterText)
-                if (variants.isEmpty()) continue
+                if (variants.isEmpty()) {
+                    lastReason = "variants"
+                    continue
+                }
                 val targetForPick = if (state.forceH264) {
                     primaryMeta?.copy(codecs = "avc1") ?: MasterVariant(url = "", height = state.targetHeight, bandwidth = 0L, codecs = "avc1")
                 } else {
@@ -1892,9 +1907,14 @@ object TvShadowAdblock {
                 val chosen = pickShadowVariant(variants, targetForPick, state.targetHeight)
                 if (chosen == null) {
                     codecMismatchCount++
+                    lastReason = "codec"
                     continue
                 }
-                val mediaText = fetchText(client, chosen.url) ?: continue
+                val mediaText = fetchText(client, chosen.url)
+                if (mediaText == null) {
+                    lastReason = "media"
+                    continue
+                }
                 val parsed = parseAndClassifyMediaPlaylist(chosen.url, mediaText)
                 if (parsed.verdict == PlaylistVerdict.CLEAN) {
                     val existingFamily = state.shadowVariantMeta?.videoCodecFamily.orEmpty()
@@ -1911,20 +1931,22 @@ object TvShadowAdblock {
                     }
                     state.shadowVariantUrl = chosen.url
                     state.shadowVariantMeta = chosen
-                    state.shadowPlayerType = "$platform/$playerType"
+                    state.shadowPlayerType = label
                     state.shadowParsed = parsed
                     state.shadowFetchedAtMs = SystemClock.elapsedRealtime()
                     runCatching {
                         Log.i(
                             TAG,
-                            "Shadow warmed for ${state.login}: ${state.shadowPlayerType} " +
+                            "Shadow warmed for ${state.login}: ${state.shadowPlayerType} [okhttp/anon] " +
                                 "${chosen.width}x${chosen.height}@${String.format(java.util.Locale.US, "%.0f", chosen.frameRate)} " +
                                 "codec=${chosen.videoCodecFamily.ifEmpty { codecs }} container=${if (parsed.activeMapLine != null) "fmp4" else "ts"}",
                         )
                     }
                     return true
                 }
+                lastReason = if (parsed.verdict == PlaylistVerdict.EMPTY) "empty" else "ad"
             }
+            triedSummary.add("$label:$lastReason")
         }
 
         // Shadow could not match primary's non-H.264 codec (e.g. primary is HEVC/AV1 while anonymous shadow only offers avc1):
@@ -1942,6 +1964,11 @@ object TvShadowAdblock {
             }
             state.onCodecMismatchForceH264?.invoke()
             return warmShadowNow(appCtx, state)
+        }
+        if (triedSummary.isNotEmpty()) {
+            runCatching {
+                Log.i(TAG, "No clean shadow on ${state.login} [okhttp/anon]: ${triedSummary.joinToString(", ")}")
+            }
         }
         return false
     }
@@ -2067,6 +2094,7 @@ object TvShadowAdblock {
 
     private fun buildShadowHttpClient(base: OkHttpClient): OkHttpClient =
         base.newBuilder()
+            .cookieJar(okhttp3.CookieJar.NO_COOKIES)
             .connectTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .callTimeout(SHADOW_REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)

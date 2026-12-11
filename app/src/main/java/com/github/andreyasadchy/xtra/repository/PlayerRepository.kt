@@ -2127,6 +2127,22 @@ class PlayerRepository(
             }
             prefs.edit().putBoolean("video_swap_v3_pbp_thunderdome", true).apply()
         }
+        if (!prefs.getBoolean("video_swap_v4_vaft_2026", false)) {
+            val current = videoSwapDao.getAll()
+            val missingExtra = DEFAULT_VIDEO_SWAP.filter { (platform, playerType) ->
+                current.none { it.platform == platform && it.playerType == playerType }
+            }
+            if (missingExtra.isNotEmpty()) {
+                val start = (current.maxOfOrNull { it.position } ?: -1) + 1
+                videoSwapDao.insertList(
+                    missingExtra.mapIndexed { index, (platform, playerType) ->
+                        VideoSwap(platform, playerType, start + index)
+                    }
+                )
+                changed = true
+            }
+            prefs.edit().putBoolean("video_swap_v4_vaft_2026", true).apply()
+        }
         if (changed) videoSwapDao.getAll() else items
     }
 
@@ -2195,6 +2211,11 @@ class PlayerRepository(
         val DEFAULT_VIDEO_SWAP = listOf(
             "android" to "autoplay",
             "web" to "frontpage",
+            "ps5" to "site",
+            "ios" to "site",
+            "web" to "mobile_web",
+            "web" to "channel_home_live",
+            "web" to "dashboard",
             "web" to "picture-by-picture",
             "web" to "embed",
             "web" to "thunderdome",

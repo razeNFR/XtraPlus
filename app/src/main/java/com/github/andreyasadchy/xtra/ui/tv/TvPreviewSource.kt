@@ -164,10 +164,12 @@ object TvPreviewSource {
             xtraModule.playerRepository.loadStreamPlaylistUrl(
                 context = context,
                 networkLibrary = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                gqlHeaders = if (platform == "web") {
-                    TwitchApiHelper.getGQLWebHeaders(context, includeAccountToken)
+                gqlHeaders = if (!includeAccountToken) {
+                    TwitchApiHelper.getAnonymousBackupGQLHeaders(context, platform)
+                } else if (TwitchApiHelper.usesWebClientIdForPlatform(platform)) {
+                    TwitchApiHelper.getGQLWebHeaders(context, true)
                 } else {
-                    TwitchApiHelper.getGQLHeaders(context, includeAccountToken)
+                    TwitchApiHelper.getGQLHeaders(context, true)
                 },
                 channelLogin = channelLogin,
                 platform = platform,

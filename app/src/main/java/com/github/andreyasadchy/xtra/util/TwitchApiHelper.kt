@@ -243,6 +243,30 @@ object TwitchApiHelper {
         }
     }
 
+    /**
+     * Returns true when a Twitch PlaybackAccessToken request for [platform] should use the Web Client-ID
+     * (`kimne78kx3ncx6brgo4mv6wki5h1ko`). Matches VAFT / TTV-AB / AdGuard Extra: `web`, `ios`, `ps5` (and
+     * other non-Android backup platforms) use the Web Client-ID, while `android` uses the Android Client-ID.
+     */
+    fun usesWebClientIdForPlatform(platform: String?): Boolean =
+        !platform.equals("android", ignoreCase = true)
+
+    /**
+     * Strictly anonymous GQL headers for ad-blocker backup streams (Classic Swap, Swap+, live previews):
+     * sends only the matching `Client-ID` (never `Authorization`, `Client-Integrity`, or `Client-Session-Id`,
+     * even when `enable_integrity` is turned on in Debug settings).
+     */
+    fun getAnonymousBackupGQLHeaders(context: Context, platform: String?): Map<String, String> {
+        val clientId = if (usesWebClientIdForPlatform(platform)) {
+            context.prefs().getString(C.GQL_CLIENT_ID_WEB, "kimne78kx3ncx6brgo4mv6wki5h1ko")
+                ?.takeIf { it.isNotBlank() } ?: "kimne78kx3ncx6brgo4mv6wki5h1ko"
+        } else {
+            context.prefs().getString(C.GQL_CLIENT_ID2, "kd1unb4b3q4t58fwlpcbzcbnm76a8fp")
+                ?.takeIf { it.isNotBlank() } ?: "kd1unb4b3q4t58fwlpcbzcbnm76a8fp"
+        }
+        return mapOf(C.HEADER_CLIENT_ID to clientId)
+    }
+
     /** True when the user is logged in to Twitch: "Recommended for you" is only offered then (the same order as the viewers otherwise). */
     fun isLoggedIn(context: Context): Boolean {
         return !getGQLHeaders(context, true)[C.HEADER_TOKEN].isNullOrBlank() ||

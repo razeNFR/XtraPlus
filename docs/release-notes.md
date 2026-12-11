@@ -6,9 +6,9 @@
   - *Default* and *Stability* presets remain completely unchanged (`1.0x` fixed speed).
 
 ### Fixes & Improvements
-- **More Reliable Ad Blocking on Classic Swap**:
-  - Fixed a bug where switching to a backup stream during a pre-roll or mid-roll ad could cancel the remaining backups and bring back the ad on screen.
-  - Added `frontpage` (1080p60) right behind `autoplay` as a high-quality backup stream when `autoplay` hits an ad, while keeping your custom proxies first as before.
+- **More Reliable Ad Blocking on Swap & Swap+**:
+  - Added new backup player sources (**PlayStation 5**, **iOS**, **mobile web**, **channel home**, **dashboard**, and **frontpage**) to both **Classic Swap** and **Swap+** so ad breaks have more clean fallback streams when Twitch puts ads on the classic players.
+  - Classic Swap now checks backup streams silently in the background via isolated anonymous requests before displaying them (preventing ad flashes on screen while keeping 1440p/HEVC/AV1 intact outside ads) and keeps your custom proxies first as before.
 - **Auto Catch-up Support for VOD Adblock (Beta)**:
   - When using the *Low latency* preset (or custom live speeds), VOD Adblock now gently catches up and keeps you close to the latest available moment of the recording (~18s safety margin for Twitch's 10-second VOD chunks) without buffering or speed oscillations — and automatically pauses catch-up whenever you manually rewind.
 - **Smoother Live Speed Control & Safer Stream Startup**:

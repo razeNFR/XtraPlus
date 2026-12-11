@@ -3228,6 +3228,7 @@ class ExoPlayerService : BasePlaybackService() {
                     // Custom ad proxy: use its URL directly. Anonymous Twitch VAFT backup: always request via
                     // stateless OkHttp (no shared Cronet cookies or QUIC/HTTP2 session with the logged-in account)
                     // while preserving the user's configured codecs (1440p/HEVC/AV1 stays intact).
+                    var usedAccountToken = false
                     val masterUrl = if (isCustomAdProxy) {
                         candidate.playerType
                     } else {
@@ -3259,15 +3260,22 @@ class ExoPlayerService : BasePlaybackService() {
                             }
                             fetchSwapPlaylistUrl(includeAccountToken = false)
                                 ?: if (includeStreamTokenFallback) {
-                                    fetchSwapPlaylistUrl(includeAccountToken = true)
+                                    fetchSwapPlaylistUrl(includeAccountToken = true)?.also {
+                                        usedAccountToken = true
+                                    }
                                 } else {
                                     null
                                 }
                         }
                     }
+                    val modeTag = when {
+                        isCustomAdProxy -> "proxy"
+                        usedAccountToken -> "okhttp/auth"
+                        else -> "okhttp/anon"
+                    }
 
                     if (masterUrl.isNullOrBlank()) {
-                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: token/url unavailable")
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: token/url unavailable")
                         adProxyHost(candidate)?.let { TvProxyStatus.markFailed(it) }
                         currentVideoSwapItem += 1
                         continue
@@ -3278,7 +3286,7 @@ class ExoPlayerService : BasePlaybackService() {
                         return@launch
                     }
                     if (masterText.isNullOrBlank()) {
-                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: master failed (http=$masterStatus)")
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: master failed (http=$masterStatus)")
                         if (masterStatus == 403) {
                             adProxyHost(candidate)?.let { geoBlockedProxiesForChannel.add(it) }
                         } else {
@@ -3290,7 +3298,7 @@ class ExoPlayerService : BasePlaybackService() {
 
                     val variantUrl = pickClassicSwapVariantUrl(masterUrl, masterText)
                     if (variantUrl.isNullOrBlank()) {
-                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: no playable variant")
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: no playable variant")
                         adProxyHost(candidate)?.let { TvProxyStatus.markFailed(it) }
                         currentVideoSwapItem += 1
                         continue
@@ -3306,7 +3314,7 @@ class ExoPlayerService : BasePlaybackService() {
                         return@launch
                     }
                     if (mediaText.isNullOrBlank()) {
-                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: media failed (http=$mediaStatus)")
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: media failed (http=$mediaStatus)")
                         if (mediaStatus == 403) {
                             adProxyHost(candidate)?.let { geoBlockedProxiesForChannel.add(it) }
                         } else {
@@ -3317,12 +3325,12 @@ class ExoPlayerService : BasePlaybackService() {
                     }
 
                     if (!isBackupMediaPlaylistClean(variantUrl, mediaText)) {
-                        android.util.Log.i("ClassicSwap", "Skip $login [$label]: ad detected in pre-check")
+                        android.util.Log.i("ClassicSwap", "Skip $login [$label, $modeTag]: ad detected in pre-check")
                         currentVideoSwapItem += 1
                         continue
                     }
 
-                    android.util.Log.i("ClassicSwap", "Selected $login [$label]: clean backup ready")
+                    android.util.Log.i("ClassicSwap", "Selected $login [$label, $modeTag]: clean backup ready")
                     resolvedSwap = candidate
                     resolvedUrl = variantUrl
                     break
@@ -7185,15 +7193,13 @@ class ExoPlayerService : BasePlaybackService() {
             includeAccountToken: Boolean = true,
         ): Map<String, String> {
             val includeToken = includeAccountToken && context.prefs().getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)
-            val raw = if (platform.isNullOrBlank() || platform == "web") {
-                TwitchApiHelper.getGQLWebHeaders(context, includeToken)
-            } else {
-                TwitchApiHelper.getGQLHeaders(context, includeToken)
+            if (!includeToken) {
+                return TwitchApiHelper.getAnonymousBackupGQLHeaders(context, platform)
             }
-            return if (includeToken) {
-                raw
+            return if (TwitchApiHelper.usesWebClientIdForPlatform(platform)) {
+                TwitchApiHelper.getGQLWebHeaders(context, true)
             } else {
-                raw.filterKeys { !it.equals(C.HEADER_TOKEN, ignoreCase = true) }
+                TwitchApiHelper.getGQLHeaders(context, true)
             }
         }
 
@@ -7322,16 +7328,32 @@ class ExoPlayerService : BasePlaybackService() {
         private val ADBLOCK_PLAYER_TYPES = listOf(
             "android" to "autoplay",
             "web" to "frontpage",
+            "ps5" to "site",
+            "ios" to "site",
+            "web" to "mobile_web",
+            "web" to "channel_home_live",
+            "web" to "dashboard",
             "web" to "picture-by-picture",
             "web" to "embed",
             "web" to "thunderdome",
             "web" to "popout",
         )
 
+        private val ADBLOCK_DEFAULT_PRIORITY_TAIL = listOf(
+            "web" to "frontpage",
+            "ps5" to "site",
+            "ios" to "site",
+            "web" to "mobile_web",
+            "web" to "channel_home_live",
+            "web" to "dashboard",
+            "web" to "picture-by-picture",
+        )
+
         /**
          * Builds the Classic Swap backup list when adblock is active: appends any missing default player types,
-         * and when `android/autoplay` is first (default ordering), places `web/frontpage` (1080p60) right behind it
-         * before `web/picture-by-picture` (144p) while keeping custom user priority untouched otherwise.
+         * and when `android/autoplay` is first (default ordering), places the high-quality VAFT/TTV-AB backups
+         * (`frontpage`, `ps5/site`, `ios/site`, `mobile_web`, `channel_home_live`, `dashboard`) right behind it
+         * before `picture-by-picture` (144p) and legacy fallbacks, while keeping custom user priority untouched otherwise.
          */
         internal fun orderAdblockVideoSwaps(savedSwaps: List<VideoSwap>): List<VideoSwap> {
             val extra = ADBLOCK_PLAYER_TYPES
@@ -7342,16 +7364,15 @@ class ExoPlayerService : BasePlaybackService() {
             if (autoplayIdx != 0) {
                 return combined
             }
-            val frontpageIdx = combined.indexOfFirst { it.platform == "web" && it.playerType == "frontpage" }
-            val pbpIdx = combined.indexOfFirst { it.platform == "web" && it.playerType == "picture-by-picture" }
-            val priorityIndices = buildList {
+            val priorityIndices = LinkedHashSet<Int>().apply {
                 add(0)
-                if (frontpageIdx > 0) add(frontpageIdx)
-                if (pbpIdx > 0 && pbpIdx != frontpageIdx) add(pbpIdx)
+                for ((plat, pType) in ADBLOCK_DEFAULT_PRIORITY_TAIL) {
+                    val idx = combined.indexOfFirst { it.platform == plat && it.playerType == pType }
+                    if (idx > 0) add(idx)
+                }
             }
-            val prioritySet = priorityIndices.toSet()
             return priorityIndices.map { combined[it] } +
-                combined.filterIndexed { i, _ -> i !in prioritySet }
+                combined.filterIndexed { i, _ -> i !in priorityIndices }
         }
         const val MULTIVARIANT_PLAYLIST_REGEX = "^usher\\.ttvnw\\.net$"
         const val MEDIA_PLAYLIST_REGEX = "^(?:[a-z0-9.-]+\\.playlist\\.(?:live-video|ttvnw)\\.net|video-weaver\\.[a-z0-9-]+\\.hls\\.(?:live-video|ttvnw)\\.net)$"

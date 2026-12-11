@@ -316,4 +316,16 @@ class ClassicSwapAdDetectionTest {
 
         assertFalse(ExoPlayerService.isBackupMediaPlaylistClean("https://weaver.ttvnw.net/v1/playlist/empty.m3u8", ""))
     }
+
+    @Test
+    fun usesWebClientIdForPlatformMatchesVaftForPs5IosAndWebWhileKeepingAndroidSeparate() {
+        assertTrue(com.github.andreyasadchy.xtra.util.TwitchApiHelper.usesWebClientIdForPlatform("web"))
+        assertTrue(com.github.andreyasadchy.xtra.util.TwitchApiHelper.usesWebClientIdForPlatform("ps5"))
+        assertTrue(com.github.andreyasadchy.xtra.util.TwitchApiHelper.usesWebClientIdForPlatform("ios"))
+        assertTrue(com.github.andreyasadchy.xtra.util.TwitchApiHelper.usesWebClientIdForPlatform("IOS"))
+        assertTrue(com.github.andreyasadchy.xtra.util.TwitchApiHelper.usesWebClientIdForPlatform(null))
+        assertTrue(com.github.andreyasadchy.xtra.util.TwitchApiHelper.usesWebClientIdForPlatform(""))
+        assertFalse(com.github.andreyasadchy.xtra.util.TwitchApiHelper.usesWebClientIdForPlatform("android"))
+        assertFalse(com.github.andreyasadchy.xtra.util.TwitchApiHelper.usesWebClientIdForPlatform("ANDROID"))
+    }
 }

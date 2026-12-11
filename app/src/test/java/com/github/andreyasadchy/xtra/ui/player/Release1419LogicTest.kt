@@ -596,8 +596,22 @@ class Release1419LogicTest {
     }
 
     @Test
-    fun orderAdblockVideoSwaps_placesFrontpageSecondBehindAutoplayAndPreservesCustomPriority() {
-        // Existing user saved list (without frontpage yet): autoplay stays 1st, frontpage becomes 2nd before 144p pbp
+    fun orderAdblockVideoSwaps_placesFrontpageAndNewVaftBackupsBehindAutoplayAndPreservesCustomPriority() {
+        val expectedDefaultOrder = listOf(
+            "android" to "autoplay",
+            "web" to "frontpage",
+            "ps5" to "site",
+            "ios" to "site",
+            "web" to "mobile_web",
+            "web" to "channel_home_live",
+            "web" to "dashboard",
+            "web" to "picture-by-picture",
+            "web" to "embed",
+            "web" to "thunderdome",
+            "web" to "popout",
+        )
+        // Existing user saved list (without new backups yet): autoplay stays 1st, new high-quality VAFT/TTV-AB
+        // backups (frontpage, ps5, ios, mobile_web, channel_home_live, dashboard) go right behind it before 144p pbp
         val existingSaved = listOf(
             com.github.andreyasadchy.xtra.model.ui.VideoSwap("android", "autoplay", 0),
             com.github.andreyasadchy.xtra.model.ui.VideoSwap("web", "picture-by-picture", 1),
@@ -606,33 +620,13 @@ class Release1419LogicTest {
             com.github.andreyasadchy.xtra.model.ui.VideoSwap("web", "popout", 4),
         )
         val ordered = ExoPlayerService.orderAdblockVideoSwaps(existingSaved)
-        assertEquals(
-            listOf(
-                "android" to "autoplay",
-                "web" to "frontpage",
-                "web" to "picture-by-picture",
-                "web" to "embed",
-                "web" to "thunderdome",
-                "web" to "popout",
-            ),
-            ordered.map { it.platform to it.playerType },
-        )
+        assertEquals(expectedDefaultOrder, ordered.map { it.platform to it.playerType })
 
-        // Fresh install (empty saved list) produces the same order
+        // Fresh install (empty saved list) produces the exact same order
         val fresh = ExoPlayerService.orderAdblockVideoSwaps(emptyList())
-        assertEquals(
-            listOf(
-                "android" to "autoplay",
-                "web" to "frontpage",
-                "web" to "picture-by-picture",
-                "web" to "embed",
-                "web" to "thunderdome",
-                "web" to "popout",
-            ),
-            fresh.map { it.platform to it.playerType },
-        )
+        assertEquals(expectedDefaultOrder, fresh.map { it.platform to it.playerType })
 
-        // User who manually prioritized embed first keeps their exact custom order, with frontpage appended as backup
+        // User who manually prioritized embed first keeps their exact custom order, with new backups appended
         val customPriority = listOf(
             com.github.andreyasadchy.xtra.model.ui.VideoSwap("web", "embed", 0),
             com.github.andreyasadchy.xtra.model.ui.VideoSwap("android", "autoplay", 1),
@@ -640,6 +634,9 @@ class Release1419LogicTest {
         val customOrdered = ExoPlayerService.orderAdblockVideoSwaps(customPriority)
         assertEquals("web" to "embed", customOrdered[0].platform to customOrdered[0].playerType)
         assertEquals("android" to "autoplay", customOrdered[1].platform to customOrdered[1].playerType)
+        assertTrue(customOrdered.any { it.platform == "ps5" && it.playerType == "site" })
+        assertTrue(customOrdered.any { it.platform == "ios" && it.playerType == "site" })
+        assertTrue(customOrdered.any { it.platform == "web" && it.playerType == "mobile_web" })
         assertTrue(customOrdered.any { it.platform == "web" && it.playerType == "frontpage" })
     }
 
