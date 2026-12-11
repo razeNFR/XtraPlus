@@ -594,5 +594,189 @@ class Release1419LogicTest {
         assertFalse(tracker.isWarmedUp)
         assertEquals(6_000_000L, tracker.currentTroughUs)
     }
+
+    @Test
+    fun orderAdblockVideoSwaps_placesFrontpageSecondBehindAutoplayAndPreservesCustomPriority() {
+        // Existing user saved list (without frontpage yet): autoplay stays 1st, frontpage becomes 2nd before 144p pbp
+        val existingSaved = listOf(
+            com.github.andreyasadchy.xtra.model.ui.VideoSwap("android", "autoplay", 0),
+            com.github.andreyasadchy.xtra.model.ui.VideoSwap("web", "picture-by-picture", 1),
+            com.github.andreyasadchy.xtra.model.ui.VideoSwap("web", "embed", 2),
+            com.github.andreyasadchy.xtra.model.ui.VideoSwap("web", "thunderdome", 3),
+            com.github.andreyasadchy.xtra.model.ui.VideoSwap("web", "popout", 4),
+        )
+        val ordered = ExoPlayerService.orderAdblockVideoSwaps(existingSaved)
+        assertEquals(
+            listOf(
+                "android" to "autoplay",
+                "web" to "frontpage",
+                "web" to "picture-by-picture",
+                "web" to "embed",
+                "web" to "thunderdome",
+                "web" to "popout",
+            ),
+            ordered.map { it.platform to it.playerType },
+        )
+
+        // Fresh install (empty saved list) produces the same order
+        val fresh = ExoPlayerService.orderAdblockVideoSwaps(emptyList())
+        assertEquals(
+            listOf(
+                "android" to "autoplay",
+                "web" to "frontpage",
+                "web" to "picture-by-picture",
+                "web" to "embed",
+                "web" to "thunderdome",
+                "web" to "popout",
+            ),
+            fresh.map { it.platform to it.playerType },
+        )
+
+        // User who manually prioritized embed first keeps their exact custom order, with frontpage appended as backup
+        val customPriority = listOf(
+            com.github.andreyasadchy.xtra.model.ui.VideoSwap("web", "embed", 0),
+            com.github.andreyasadchy.xtra.model.ui.VideoSwap("android", "autoplay", 1),
+        )
+        val customOrdered = ExoPlayerService.orderAdblockVideoSwaps(customPriority)
+        assertEquals("web" to "embed", customOrdered[0].platform to customOrdered[0].playerType)
+        assertEquals("android" to "autoplay", customOrdered[1].platform to customOrdered[1].playerType)
+        assertTrue(customOrdered.any { it.platform == "web" && it.playerType == "frontpage" })
+    }
+
+    @Test
+    fun vodAdblockSawtoothSimulation_catchesUpFrom32sTo18sFloorAndHoldsWithoutBufferingOrYoYo() {
+        // Simulate VOD Adblock growing in discrete 10-second Twitch DVR chunks, starting at 32s..42s sawtooth
+        val tracker = ExoPlayerService.Companion.LiveBufferTroughTracker(
+            windowMs = ExoPlayerService.VOD_ADBLOCK_TROUGH_WINDOW_MS,
+            warmupMs = ExoPlayerService.VOD_ADBLOCK_TROUGH_WARMUP_MS,
+            bucketMs = ExoPlayerService.VOD_ADBLOCK_TROUGH_BUCKET_MS,
+        )
+        val floorUs = ExoPlayerService.VOD_ADBLOCK_BUFFER_FLOOR_MS * 1_000L
+
+        var bufferedUs = 42_000_000.0
+        var catchingUp = false
+        var rebuilding = false
+        var sawWarmupHold = false
+        var sawCatchUp = false
+        var settledAtMs: Long? = null
+        var postSettleCatchUpCount = 0
+        var postSettleRebuildCount = 0
+        var minObservedBufferUs = Double.MAX_VALUE
+
+        val stepMs = 200L
+        var nowMs = 0L
+        while (nowMs <= 650_000L) {
+            if (nowMs > 0L && nowMs % 10_000L == 0L) {
+                bufferedUs += 10_000_000.0
+            }
+            if (bufferedUs < minObservedBufferUs) {
+                minObservedBufferUs = bufferedUs
+            }
+
+            tracker.record(nowMs, bufferedUs.toLong())
+            val res = ExoPlayerService.computeBufferDrivenLiveSpeed(
+                bufferedDurationUs = tracker.currentTroughUs,
+                floorUs = floorUs,
+                maxSpeed = 1.03f,
+                wasCatchingUp = catchingUp,
+                minSpeed = 0.97f,
+                wasRebuilding = rebuilding,
+                allowCatchUp = tracker.isWarmedUp,
+                catchUpHysteresisUs = ExoPlayerService.VOD_ADBLOCK_CATCHUP_HYSTERESIS_US,
+                rebuildHysteresisUs = ExoPlayerService.VOD_ADBLOCK_REBUILD_HYSTERESIS_US,
+            )
+            catchingUp = res.catchingUp
+            rebuilding = res.rebuilding
+
+            if (nowMs < 11_000L) {
+                assertEquals("VOD Adblock warm-up should stay 1.0x before observing a full 10s chunk", 1.0f, res.speed, 0.0001f)
+                sawWarmupHold = true
+            }
+            if (res.catchingUp) {
+                sawCatchUp = true
+            } else if (sawCatchUp && settledAtMs == null) {
+                settledAtMs = nowMs
+            }
+
+            if (settledAtMs != null && nowMs > settledAtMs + 1_000L) {
+                if (res.catchingUp) postSettleCatchUpCount++
+                if (res.rebuilding) postSettleRebuildCount++
+            }
+
+            bufferedUs -= stepMs * 1_000.0 * res.speed
+            nowMs += stepMs
+        }
+
+        assertTrue("Expected 11s warm-up period to hold 1.0x", sawWarmupHold)
+        assertTrue("Expected 1.03x catch-up from 32s trough down to 18s floor", sawCatchUp)
+        assertNotNull("Expected VOD Adblock catch-up to settle cleanly at 18s floor", settledAtMs)
+        assertEquals("10s VOD chunk peaks (+10s -> 28s) must NEVER re-trigger 1.03x", 0, postSettleCatchUpCount)
+        assertEquals("Settled VOD Adblock sawtooth must NEVER yo-yo into 0.97x", 0, postSettleRebuildCount)
+        assertTrue(
+            "VOD Adblock buffer must never drop below 17.5s (was ${minObservedBufferUs / 1_000_000.0}s)",
+            minObservedBufferUs >= 17_500_000.0,
+        )
+    }
+
+    @Test
+    fun vodAdblockLowBufferAfterRecenter_rebuildsImmediatelyTo18sWithoutYoYo() {
+        // Simulate landing on a 10s..20s trough right after a recenter or slow Twitch chunk
+        val tracker = ExoPlayerService.Companion.LiveBufferTroughTracker(
+            windowMs = ExoPlayerService.VOD_ADBLOCK_TROUGH_WINDOW_MS,
+            warmupMs = ExoPlayerService.VOD_ADBLOCK_TROUGH_WARMUP_MS,
+            bucketMs = ExoPlayerService.VOD_ADBLOCK_TROUGH_BUCKET_MS,
+        )
+        val floorUs = ExoPlayerService.VOD_ADBLOCK_BUFFER_FLOOR_MS * 1_000L
+
+        var bufferedUs = 10_000_000.0
+        var catchingUp = false
+        var rebuilding = false
+        var settledAtMs: Long? = null
+        var postSettleCatchUpCount = 0
+        var postSettleRebuildCount = 0
+
+        val stepMs = 200L
+        var nowMs = 0L
+        while (nowMs <= 450_000L) {
+            if (nowMs >= 200L && (nowMs - 200L) % 10_000L == 0L) {
+                bufferedUs += 10_000_000.0
+            }
+            tracker.record(nowMs, bufferedUs.toLong())
+            val res = ExoPlayerService.computeBufferDrivenLiveSpeed(
+                bufferedDurationUs = tracker.currentTroughUs,
+                floorUs = floorUs,
+                maxSpeed = 1.03f,
+                wasCatchingUp = catchingUp,
+                minSpeed = 0.97f,
+                wasRebuilding = rebuilding,
+                allowCatchUp = tracker.isWarmedUp,
+                catchUpHysteresisUs = ExoPlayerService.VOD_ADBLOCK_CATCHUP_HYSTERESIS_US,
+                rebuildHysteresisUs = ExoPlayerService.VOD_ADBLOCK_REBUILD_HYSTERESIS_US,
+            )
+            catchingUp = res.catchingUp
+            rebuilding = res.rebuilding
+
+            if (nowMs == 0L) {
+                // Below 14s rebuild trigger -> must engage 0.97x immediately without waiting for 11s warm-up
+                assertEquals(0.97f, res.speed, 0.0001f)
+                assertTrue(res.rebuilding)
+            }
+            if (nowMs > 15_000L && !res.rebuilding && settledAtMs == null) {
+                settledAtMs = nowMs
+            }
+            if (settledAtMs != null && nowMs > settledAtMs + 1_000L) {
+                if (res.catchingUp) postSettleCatchUpCount++
+                if (res.rebuilding) postSettleRebuildCount++
+            }
+
+            bufferedUs -= stepMs * 1_000.0 * res.speed
+            nowMs += stepMs
+        }
+
+        assertNotNull("Expected 0.97x rebuild to lift VOD trough up to 18s and stop", settledAtMs)
+        assertEquals("Rebuilt VOD sawtooth must NEVER yo-yo into 1.03x on +10s chunk spikes", 0, postSettleCatchUpCount)
+        assertEquals("Rebuilt VOD sawtooth must stay stable without re-triggering 0.97x", 0, postSettleRebuildCount)
+    }
 }
+
 
