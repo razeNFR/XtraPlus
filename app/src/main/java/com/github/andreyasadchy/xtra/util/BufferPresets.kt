@@ -10,6 +10,7 @@ import androidx.core.content.edit
 object BufferPresets {
 
     const val PRESET_DEFAULT = "default"
+    const val PRESET_LOW_LATENCY = "low_latency"
     const val PRESET_STABILITY = "stability"
     const val PRESET_CUSTOM = "custom"
 
@@ -30,6 +31,16 @@ object BufferPresets {
         rebufferMs = "2000",
         minSpeed = "",
         maxSpeed = "",
+        targetOffsetMs = "2000",
+    )
+
+    val LOW_LATENCY_VALUES = Values(
+        minMs = "15000",
+        maxMs = "50000",
+        playbackMs = "2000",
+        rebufferMs = "2000",
+        minSpeed = "0.97",
+        maxSpeed = "1.03",
         targetOffsetMs = "2000",
     )
 
@@ -54,6 +65,7 @@ object BufferPresets {
     )
 
     fun normalizePreset(raw: String?): String = when (raw) {
+        PRESET_LOW_LATENCY -> PRESET_LOW_LATENCY
         PRESET_STABILITY -> PRESET_STABILITY
         PRESET_CUSTOM -> PRESET_CUSTOM
         else -> PRESET_DEFAULT
@@ -61,6 +73,7 @@ object BufferPresets {
 
     fun valuesForPreset(preset: String): Values? = when (normalizePreset(preset)) {
         PRESET_DEFAULT -> DEFAULT_VALUES
+        PRESET_LOW_LATENCY -> LOW_LATENCY_VALUES
         PRESET_STABILITY -> STABILITY_VALUES
         else -> null
     }
@@ -105,6 +118,7 @@ object BufferPresets {
         )
         return when (current) {
             DEFAULT_VALUES -> PRESET_DEFAULT
+            LOW_LATENCY_VALUES -> PRESET_LOW_LATENCY
             STABILITY_VALUES -> PRESET_STABILITY
             else -> PRESET_CUSTOM
         }
@@ -136,8 +150,8 @@ object BufferPresets {
     const val SWAP_PLUS_DEFAULT_TARGET_OFFSET_MS = 3_000L
 
     /**
-     * Returns the live target offset (ms) to pass to Media3. When Swap+ is active on the Default preset,
-     * raises the live target offset from 2000 ms to 3000 ms (+1 s) so the buffer absorbs small publication
+     * Returns the live target offset (ms) to pass to Media3. When Swap+ is active on the Default or Low latency
+     * preset, raises the live target offset from 2000 ms to 3000 ms (+1 s) so the buffer absorbs small publication
      * skews (~2-3 s) between Twitch's primary embed stream and the shadow stream on midroll entry.
      * Stability (4000 ms) and Custom user values are left untouched.
      */
@@ -147,7 +161,8 @@ object BufferPresets {
         swapPlusActive: Boolean,
     ): Long {
         val clamped = rawTargetOffsetMs.coerceAtLeast(0L)
-        return if (swapPlusActive && normalizePreset(preset) == PRESET_DEFAULT) {
+        val normalized = normalizePreset(preset)
+        return if (swapPlusActive && (normalized == PRESET_DEFAULT || normalized == PRESET_LOW_LATENCY)) {
             clamped.coerceAtLeast(SWAP_PLUS_DEFAULT_TARGET_OFFSET_MS)
         } else {
             clamped

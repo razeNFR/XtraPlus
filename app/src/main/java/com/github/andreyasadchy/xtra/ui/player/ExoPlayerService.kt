@@ -212,11 +212,11 @@ class ExoPlayerService : BasePlaybackService() {
     }
 
     private fun createLoadControl(): DefaultLoadControl {
-        // 600 ms of video to start instead of 2000 ms when the setting was not changed (after a stall it
-        // still waits for its own setting, 2000 ms) — speeds up stream startup on both TV and mobile
-        val playbackMs = (prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.toIntOrNull()
-            ?.let { if (it == 2000) 600 else it } ?: 600)
-            .coerceAtLeast(0)
+        // 1500 ms of video to start instead of 2000 ms when the setting was not changed (after a stall it
+        // still waits for its own setting, 2000 ms) — avoids ultra-low 0.6s startup buffers while keeping zapping snappy
+        val playbackMs = resolveStartupPlaybackBufferMs(
+            prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.toIntOrNull()
+        )
         val rebufferMs = (prefs().getString(C.PLAYER_BUFFER_REBUFFER, "2000")?.toIntOrNull() ?: 2000)
             .coerceAtLeast(0)
         val minBufferMs = (prefs().getString(C.PLAYER_BUFFER_MIN, "15000")?.toIntOrNull() ?: 15000)
@@ -230,7 +230,11 @@ class ExoPlayerService : BasePlaybackService() {
 
     private fun createLiveConfiguration(isSecondary: Boolean = false): MediaItem.LiveConfiguration {
         refreshCachedPlaybackBufferFloor()
-        return buildLiveConfiguration(this, swapPlusActiveOverride = if (isSecondary) false else swapPlusActiveForStream)
+        return buildLiveConfiguration(
+            this,
+            swapPlusActiveOverride = if (isSecondary) false else swapPlusActiveForStream,
+            allowCustomLiveSpeed = !isSecondary,
+        )
     }
 
     @Volatile
@@ -282,21 +286,28 @@ class ExoPlayerService : BasePlaybackService() {
     }
 
     fun getConfiguredPlaybackBufferMs(): Long {
+        if (type == STREAM && experimentalVodActive) {
+            return VOD_ADBLOCK_BUFFER_FLOOR_MS
+        }
         val raw = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
         val swapPlusOn = type == STREAM && swapPlusActiveForStream && !isSwapping
         return resolveLiveAutoSpeedMinBufferUs(raw, swapPlusActive = swapPlusOn) / 1_000L
     }
 
     fun isSwapPlusBufferFloorBoosted(): Boolean {
-        if (type != STREAM || !swapPlusActiveForStream || isSwapping) return false
+        if (type != STREAM || experimentalVodActive || !swapPlusActiveForStream || isSwapping) return false
         val raw = prefs().getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
         return isSwapPlusBufferFloorApplied(raw, swapPlusActive = true)
     }
 
     fun getNetworkLibraryLabel(): String = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP) ?: C.OKHTTP
 
+    @Volatile
+    private var liveBufferTrackerResetGen: Int = 0
+
     private fun resetSessionTelemetry() {
         refreshCachedPlaybackBufferFloor()
+        liveBufferTrackerResetGen++
         liveAdjustedSpeed = 1.0f
         liveSpeedClampedByBuffer = false
         activeVideoDecoderName = null
@@ -309,11 +320,27 @@ class ExoPlayerService : BasePlaybackService() {
     private fun createLivePlaybackSpeedControl(isSecondary: Boolean = false): LivePlaybackSpeedControl {
         val delegate = DefaultLivePlaybackSpeedControl.Builder().build()
         refreshCachedPlaybackBufferFloor()
+        var configuredCustomMinSpeed = 1.0f
         var configuredCustomMaxSpeed = 1.0f
         var configuredMaxTargetOffsetUs = androidx.media3.common.C.TIME_UNSET
         var bufferCatchUpActive = false
+        var bufferRebuildActive = false
+        val troughTracker = LiveBufferTroughTracker()
+        val vodTroughTracker = LiveBufferTroughTracker(
+            windowMs = VOD_ADBLOCK_TROUGH_WINDOW_MS,
+            warmupMs = VOD_ADBLOCK_TROUGH_WARMUP_MS,
+            bucketMs = VOD_ADBLOCK_TROUGH_BUCKET_MS,
+        )
+        var observedResetGen = liveBufferTrackerResetGen
+        var observedUserSeekAt = lastUserSeekAt
         return object : LivePlaybackSpeedControl {
             override fun setLiveConfiguration(liveConfiguration: MediaItem.LiveConfiguration) {
+                val rawMin = liveConfiguration.minPlaybackSpeed
+                configuredCustomMinSpeed = if (rawMin != androidx.media3.common.C.RATE_UNSET && rawMin > 0f && rawMin < 1.0f) {
+                    rawMin
+                } else {
+                    1.0f
+                }
                 val rawMax = liveConfiguration.maxPlaybackSpeed
                 configuredCustomMaxSpeed = if (rawMax != androidx.media3.common.C.RATE_UNSET && rawMax > 1.0f) {
                     rawMax
@@ -328,10 +355,21 @@ class ExoPlayerService : BasePlaybackService() {
                 if (configuredCustomMaxSpeed <= 1.0f) {
                     bufferCatchUpActive = false
                 }
+                if (configuredCustomMinSpeed >= 1.0f) {
+                    bufferRebuildActive = false
+                }
+                if (configuredCustomMaxSpeed <= 1.0f && configuredCustomMinSpeed >= 1.0f) {
+                    troughTracker.reset()
+                    vodTroughTracker.reset()
+                }
                 delegate.setLiveConfiguration(liveConfiguration)
             }
 
             override fun setTargetLiveOffsetOverrideUs(liveOffsetUs: Long) {
+                if (isSecondary) {
+                    delegate.setTargetLiveOffsetOverrideUs(liveOffsetUs)
+                    return
+                }
                 val sanitized = sanitizeLiveOffsetOverrideUs(
                     liveOffsetUs = liveOffsetUs,
                     maxTargetOffsetUs = configuredMaxTargetOffsetUs,
@@ -348,9 +386,33 @@ class ExoPlayerService : BasePlaybackService() {
 
             override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float {
                 val isVisibleOwner = if (isSecondary) isSwapping else !isSwapping
+                val currentResetGen = liveBufferTrackerResetGen
+                val currentUserSeekAt = lastUserSeekAt
+                if (currentResetGen != observedResetGen || currentUserSeekAt != observedUserSeekAt) {
+                    observedResetGen = currentResetGen
+                    observedUserSeekAt = currentUserSeekAt
+                    troughTracker.reset()
+                    vodTroughTracker.reset()
+                    bufferCatchUpActive = false
+                    bufferRebuildActive = false
+                }
+                if (shouldForceNormalLiveSpeed(isSecondary = isSecondary, isAdBreakActive = false)) {
+                    bufferCatchUpActive = false
+                    bufferRebuildActive = false
+                    troughTracker.reset()
+                    vodTroughTracker.reset()
+                    if (isVisibleOwner) {
+                        liveAdjustedSpeed = 1.0f
+                        liveSpeedClampedByBuffer = false
+                    }
+                    return 1.0f
+                }
                 val catchUp = liveCatchUpSpeed
                 if (catchUp > 1.02f) {
                     bufferCatchUpActive = false
+                    bufferRebuildActive = false
+                    troughTracker.reset()
+                    vodTroughTracker.reset()
                     if (liveOffsetUs != androidx.media3.common.C.TIME_UNSET && liveOffsetUs <= 3_500_000L) {
                         liveTimeShiftedBehindMs = 0L
                         liveCatchUpSpeed = 1.0f
@@ -380,15 +442,54 @@ class ExoPlayerService : BasePlaybackService() {
                 }
                 if (liveTimeShiftedBehindMs > 0L) {
                     bufferCatchUpActive = false
+                    bufferRebuildActive = false
+                    troughTracker.reset()
+                    vodTroughTracker.reset()
                     if (isVisibleOwner) {
                         liveAdjustedSpeed = 1.0f
                         liveSpeedClampedByBuffer = false
                     }
                     return 1.0f
                 }
-                if (!isSecondary && !experimentalVodActive && configuredCustomMaxSpeed > 1.0f) {
-                    if (isAdBreakActive()) {
+                if (!isSecondary && (configuredCustomMaxSpeed > 1.0f || configuredCustomMinSpeed < 1.0f)) {
+                    if (experimentalVodActive) {
+                        troughTracker.reset()
+                        if (experimentalVodUserRewound) {
+                            bufferCatchUpActive = false
+                            bufferRebuildActive = false
+                            vodTroughTracker.reset()
+                            if (isVisibleOwner) {
+                                liveAdjustedSpeed = 1.0f
+                                liveSpeedClampedByBuffer = false
+                            }
+                            return 1.0f
+                        }
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        vodTroughTracker.record(nowMs, bufferedDurationUs)
+                        val result = computeBufferDrivenLiveSpeed(
+                            bufferedDurationUs = vodTroughTracker.currentTroughUs,
+                            floorUs = VOD_ADBLOCK_BUFFER_FLOOR_MS * 1_000L,
+                            maxSpeed = configuredCustomMaxSpeed,
+                            wasCatchingUp = bufferCatchUpActive,
+                            minSpeed = configuredCustomMinSpeed,
+                            wasRebuilding = bufferRebuildActive,
+                            allowCatchUp = vodTroughTracker.isWarmedUp,
+                            catchUpHysteresisUs = VOD_ADBLOCK_CATCHUP_HYSTERESIS_US,
+                            rebuildHysteresisUs = VOD_ADBLOCK_REBUILD_HYSTERESIS_US,
+                        )
+                        bufferCatchUpActive = result.catchingUp
+                        bufferRebuildActive = result.rebuilding
+                        if (isVisibleOwner) {
+                            liveAdjustedSpeed = result.speed
+                            liveSpeedClampedByBuffer = result.guarded
+                        }
+                        return result.speed
+                    }
+                    vodTroughTracker.reset()
+                    if (shouldForceNormalLiveSpeed(isSecondary = false, isAdBreakActive = isAdBreakActive())) {
                         bufferCatchUpActive = false
+                        bufferRebuildActive = false
+                        troughTracker.reset()
                         if (isVisibleOwner) {
                             liveAdjustedSpeed = 1.0f
                             liveSpeedClampedByBuffer = false
@@ -404,19 +505,27 @@ class ExoPlayerService : BasePlaybackService() {
                     } else {
                         minSafeBufferUs
                     }
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    troughTracker.record(nowMs, bufferedDurationUs)
                     val result = computeBufferDrivenLiveSpeed(
-                        bufferedDurationUs = bufferedDurationUs,
+                        bufferedDurationUs = troughTracker.currentTroughUs,
                         floorUs = targetFloorUs,
                         maxSpeed = configuredCustomMaxSpeed,
                         wasCatchingUp = bufferCatchUpActive,
+                        minSpeed = configuredCustomMinSpeed,
+                        wasRebuilding = bufferRebuildActive,
+                        allowCatchUp = troughTracker.isWarmedUp,
                     )
                     bufferCatchUpActive = result.catchingUp
+                    bufferRebuildActive = result.rebuilding
                     if (isVisibleOwner) {
                         liveAdjustedSpeed = result.speed
                         liveSpeedClampedByBuffer = result.guarded
                     }
                     return result.speed
                 }
+                troughTracker.reset()
+                vodTroughTracker.reset()
                 val delegateSpeed = delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs)
                 val minSafeBufferUs = resolveLiveAutoSpeedMinBufferUs(
                     playbackMs = cachedPlaybackBufferFloorMs,
@@ -1769,6 +1878,7 @@ class ExoPlayerService : BasePlaybackService() {
                     experimentalVodBaseDir = vod.baseDir
                     experimentalVodActive = true
                     experimentalVodUserRewound = false
+                    liveBufferTrackerResetGen++
                     experimentalFallback = ExperimentalFallback.NONE
                     qualities = null
                     restorePlaylist = false
@@ -1779,7 +1889,14 @@ class ExoPlayerService : BasePlaybackService() {
                         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().apply {
                             setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, isAudioOnly)
                         }.build()
-                        p.setMediaSource(TvExperimentalAdblock.buildMediaSource(this@ExoPlayerService, xtraModule, vod.masterUri))
+                        p.setMediaSource(
+                            TvExperimentalAdblock.buildMediaSource(
+                                this@ExoPlayerService,
+                                xtraModule,
+                                vod.masterUri,
+                                allowCustomLiveSpeed = true,
+                            )
+                        )
                         p.volume = userVolume()
                         p.setPlaybackSpeed(1f)
                         p.prepare()
@@ -1864,7 +1981,14 @@ class ExoPlayerService : BasePlaybackService() {
                         }
                     }
                     player?.let { player ->
-                        player.setMediaSource(TvExperimentalAdblock.buildMediaSource(this@ExoPlayerService, xtraModule, vod.masterUri))
+                        player.setMediaSource(
+                            TvExperimentalAdblock.buildMediaSource(
+                                this@ExoPlayerService,
+                                xtraModule,
+                                vod.masterUri,
+                                allowCustomLiveSpeed = true,
+                            )
+                        )
                         if (fallbackH264ForStream) {
                             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                                 .setMaxVideoSize(1920, 1080)
@@ -2685,7 +2809,15 @@ class ExoPlayerService : BasePlaybackService() {
 
     private fun setStreamMediaUri(player: ExoPlayer, mediaItem: MediaItem, uriString: String, seekPositionMs: Long) {
         if (experimentalVodActive) {
-            player.setMediaSource(TvExperimentalAdblock.buildMediaSource(this, xtraModule, uriString.toUri()), seekPositionMs)
+            player.setMediaSource(
+                TvExperimentalAdblock.buildMediaSource(
+                    this,
+                    xtraModule,
+                    uriString.toUri(),
+                    allowCustomLiveSpeed = true,
+                ),
+                seekPositionMs,
+            )
             player.prepare()
         } else if (type == VIDEO) {
             player.setMediaSource(buildVodHlsMediaSource(uriString), seekPositionMs)
@@ -6282,29 +6414,41 @@ class ExoPlayerService : BasePlaybackService() {
             return segmentRelativeStartUs.indexOfLast { it <= posUs }
         }
 
+        /** Parses user-configured custom live speed bounds (`min`, `max`), returning `null` for unset/empty values. */
+        internal fun resolveConfiguredLiveSpeedBounds(
+            context: android.content.Context,
+            allowCustomLiveSpeed: Boolean = true,
+        ): Pair<Float?, Float?> {
+            if (!allowCustomLiveSpeed) return null to null
+            val prefs = context.prefs()
+            val rawMin = prefs.getString(C.PLAYER_LIVE_MIN_SPEED, "")?.trim()?.toFloatOrNull()
+                ?.takeIf { it.isFinite() && it > 0f }
+                ?.coerceIn(0.01f, 10f)
+            val rawMax = prefs.getString(C.PLAYER_LIVE_MAX_SPEED, "")?.trim()?.toFloatOrNull()
+                ?.takeIf { it.isFinite() && it > 0f }
+                ?.coerceIn(0.01f, 10f)
+            val safeMin = when {
+                rawMin != null -> rawMin
+                rawMax != null && rawMax < 0.97f -> rawMax
+                else -> null
+            }
+            val safeMax = when {
+                rawMax != null -> if (safeMin != null) rawMax.coerceAtLeast(safeMin) else rawMax
+                safeMin != null && safeMin > 1.02f -> safeMin
+                else -> null
+            }
+            return safeMin to safeMax
+        }
+
         /** Builds the live playback configuration from the user's preferences (shared by main player and PiP). */
         fun buildLiveConfiguration(
             context: android.content.Context,
             swapPlusActiveOverride: Boolean? = null,
+            allowCustomLiveSpeed: Boolean = true,
         ): MediaItem.LiveConfiguration =
             MediaItem.LiveConfiguration.Builder().apply {
                 val prefs = context.prefs()
-                val rawMin = prefs.getString(C.PLAYER_LIVE_MIN_SPEED, "")?.trim()?.toFloatOrNull()
-                    ?.takeIf { it.isFinite() && it > 0f }
-                    ?.coerceIn(0.01f, 10f)
-                val rawMax = prefs.getString(C.PLAYER_LIVE_MAX_SPEED, "")?.trim()?.toFloatOrNull()
-                    ?.takeIf { it.isFinite() && it > 0f }
-                    ?.coerceIn(0.01f, 10f)
-                val safeMin = when {
-                    rawMin != null -> rawMin
-                    rawMax != null && rawMax < 0.97f -> rawMax
-                    else -> null
-                }
-                val safeMax = when {
-                    rawMax != null -> if (safeMin != null) rawMax.coerceAtLeast(safeMin) else rawMax
-                    safeMin != null && safeMin > 1.02f -> safeMin
-                    else -> null
-                }
+                val (safeMin, safeMax) = resolveConfiguredLiveSpeedBounds(context, allowCustomLiveSpeed)
                 safeMin?.let { setMinPlaybackSpeed(it) }
                 safeMax?.let { setMaxPlaybackSpeed(it) }
                 val rawTargetOffset = prefs.getString(C.PLAYER_LIVE_TARGET_OFFSET, "2000")?.trim()?.toLongOrNull()
@@ -6320,6 +6464,15 @@ class ExoPlayerService : BasePlaybackService() {
                 targetOffsetMs?.let { setTargetOffsetMs(it) }
                 maxOffsetMs?.let { setMaxOffsetMs(it) }
             }.build()
+
+        /**
+         * Returns true when live playback must stay at steady 1.0x without automatic catch-up or slowdown:
+         * on the secondary Swap backup player (`isSecondary`) or during an active ad break (Swap / Swap+).
+         */
+        internal fun shouldForceNormalLiveSpeed(
+            isSecondary: Boolean,
+            isAdBreakActive: Boolean,
+        ): Boolean = isSecondary || isAdBreakActive
 
         /**
          * Resolves `(targetOffsetMs, maxOffsetMs)` for Media3 `LiveConfiguration`.
@@ -6379,46 +6532,386 @@ class ExoPlayerService : BasePlaybackService() {
             }
         }
 
+        const val DEFAULT_STARTUP_PLAYBACK_BUFFER_MS = 1_500
         const val LIVE_AUTO_SPEED_MIN_FLOOR_MS = 1_000L
         const val LIVE_AUTO_SPEED_DEFAULT_FLOOR_MS = 2_000L
         const val LIVE_BUFFER_CATCHUP_HYSTERESIS_US = 400_000L
+        const val LIVE_BUFFER_REBUILD_HYSTERESIS_US = 600_000L
+        const val LIVE_BUFFER_TROUGH_WINDOW_MS = 3_000L
+        const val LIVE_BUFFER_TROUGH_WARMUP_MS = 2_500L
+        const val LIVE_BUFFER_TROUGH_BUCKET_MS = 200L
+        const val LIVE_BUFFER_TROUGH_GAP_RESET_MS = 1_500L
+
+        // VOD Adblock streams grow in discrete 10-second Twitch DVR chunks: keep an 18s safety floor,
+        // track the lowest buffer over 12s (11s warm-up before accelerating), and hold a wide 14s..21s calm zone.
+        const val VOD_ADBLOCK_BUFFER_FLOOR_MS = 18_000L
+        const val VOD_ADBLOCK_CATCHUP_HYSTERESIS_US = 3_000_000L
+        const val VOD_ADBLOCK_REBUILD_HYSTERESIS_US = 4_000_000L
+        const val VOD_ADBLOCK_TROUGH_WINDOW_MS = 12_000L
+        const val VOD_ADBLOCK_TROUGH_WARMUP_MS = 11_000L
+        const val VOD_ADBLOCK_TROUGH_BUCKET_MS = 500L
+
+        internal fun resolveStartupPlaybackBufferMs(rawPlaybackMs: Int?): Int =
+            (rawPlaybackMs?.let { if (it == 2000) DEFAULT_STARTUP_PLAYBACK_BUFFER_MS else it }
+                ?: DEFAULT_STARTUP_PLAYBACK_BUFFER_MS)
+                .coerceAtLeast(0)
+
+        /**
+         * Zero-allocation rolling minimum buffer tracker over a sliding window (default 3.0s).
+         *
+         * Streams delivered in discrete 2s HLS chunks (such as Swap+ spliced playlists or non-low-latency streams)
+         * naturally sawtooth by ~2s on every segment arrival. Evaluating live catch-up against the observed
+         * 3-second trough instead of the instantaneous peak prevents acceleration (> 1.0x) from falsely firing
+         * on +2s segment arrivals and draining the real trough down to 0s, while still reacting immediately to
+         * sudden low-buffer drops.
+         */
+        internal class LiveBufferTroughTracker(
+            private val windowMs: Long = LIVE_BUFFER_TROUGH_WINDOW_MS,
+            private val warmupMs: Long = LIVE_BUFFER_TROUGH_WARMUP_MS,
+            private val bucketMs: Long = LIVE_BUFFER_TROUGH_BUCKET_MS,
+        ) {
+            private val bucketSpan: Int = ((windowMs + bucketMs - 1L) / bucketMs).toInt().coerceAtLeast(1)
+            private val ringSize: Int = bucketSpan + 1
+            private val bucketIds = LongArray(ringSize) { Long.MIN_VALUE }
+            private val bucketMins = LongArray(ringSize) { Long.MAX_VALUE }
+            private var firstSampleAtMs: Long = Long.MIN_VALUE
+            private var lastSampleAtMs: Long = Long.MIN_VALUE
+
+            var currentTroughUs: Long = androidx.media3.common.C.TIME_UNSET
+                private set
+
+            var isWarmedUp: Boolean = false
+                private set
+
+            fun reset() {
+                bucketIds.fill(Long.MIN_VALUE)
+                bucketMins.fill(Long.MAX_VALUE)
+                firstSampleAtMs = Long.MIN_VALUE
+                lastSampleAtMs = Long.MIN_VALUE
+                currentTroughUs = androidx.media3.common.C.TIME_UNSET
+                isWarmedUp = false
+            }
+
+            fun record(nowMs: Long, bufferedDurationUs: Long) {
+                if (bufferedDurationUs == androidx.media3.common.C.TIME_UNSET) {
+                    currentTroughUs = androidx.media3.common.C.TIME_UNSET
+                    isWarmedUp = false
+                    return
+                }
+                val safeBufferedUs = bufferedDurationUs.coerceAtLeast(0L)
+                val safeNowMs = nowMs.coerceAtLeast(0L)
+                if (lastSampleAtMs != Long.MIN_VALUE &&
+                    (safeNowMs < lastSampleAtMs || safeNowMs - lastSampleAtMs > LIVE_BUFFER_TROUGH_GAP_RESET_MS)
+                ) {
+                    reset()
+                }
+                if (firstSampleAtMs == Long.MIN_VALUE) {
+                    firstSampleAtMs = safeNowMs
+                }
+                lastSampleAtMs = safeNowMs
+
+                val currentBucketId = safeNowMs / bucketMs
+                val slot = (currentBucketId % ringSize).toInt()
+                if (bucketIds[slot] != currentBucketId) {
+                    bucketIds[slot] = currentBucketId
+                    bucketMins[slot] = safeBufferedUs
+                } else if (safeBufferedUs < bucketMins[slot]) {
+                    bucketMins[slot] = safeBufferedUs
+                }
+
+                val minValidBucketId = currentBucketId - bucketSpan
+                var minUs = safeBufferedUs
+                for (i in 0 until ringSize) {
+                    val id = bucketIds[i]
+                    if (id >= minValidBucketId && id <= currentBucketId) {
+                        val value = bucketMins[i]
+                        if (value < minUs) {
+                            minUs = value
+                        }
+                    }
+                }
+                currentTroughUs = minUs
+                isWarmedUp = (safeNowMs - firstSampleAtMs) >= warmupMs
+            }
+        }
 
         internal data class BufferDrivenLiveSpeedResult(
             val speed: Float,
             val catchingUp: Boolean,
             val guarded: Boolean,
+            val rebuilding: Boolean = false,
         )
 
         /**
-         * Computes deterministic live catch-up speed directly from real buffered duration (`totalBufferedDurationUs`),
-         * immune to Android TV box clock skew and Twitch HLS `EXT-X-PROGRAM-DATE-TIME` drift.
+         * Computes deterministic live catch-up & low-buffer rebuild speed directly from real buffered duration
+         * (tracked as a rolling trough), immune to Android TV box clock skew, Twitch HLS
+         * `EXT-X-PROGRAM-DATE-TIME` drift, and discrete segment sawtooth spikes (2s live or 10s VOD Adblock).
          *
-         * Only used when the user explicitly configured a custom live max speed (> 1.0x), outside pause/time-shift,
-         * outside VOD Adblock, and outside active Swap ad breaks.
+         * Only used when the user explicitly configured a custom live max speed (> 1.0x) and/or min speed (< 1.0x),
+         * outside pause/time-shift, outside manual VOD Adblock rewind, and outside active Swap/Swap+ ad breaks.
+         *
+         * Keeps a calm zone (`[floor - rebuildHysteresis .. floor + catchUpHysteresis)`) at steady `1.0x` so
+         * minSpeed rebuild and maxSpeed catch-up can never yo-yo into each other.
          */
         internal fun computeBufferDrivenLiveSpeed(
             bufferedDurationUs: Long,
             floorUs: Long,
             maxSpeed: Float,
             wasCatchingUp: Boolean,
+            minSpeed: Float = 1.0f,
+            wasRebuilding: Boolean = false,
+            allowCatchUp: Boolean = true,
+            catchUpHysteresisUs: Long = LIVE_BUFFER_CATCHUP_HYSTERESIS_US,
+            rebuildHysteresisUs: Long = LIVE_BUFFER_REBUILD_HYSTERESIS_US,
         ): BufferDrivenLiveSpeedResult {
-            if (maxSpeed <= 1.0f || bufferedDurationUs == androidx.media3.common.C.TIME_UNSET) {
-                return BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false)
+            val hasMax = maxSpeed > 1.0f
+            val hasMin = minSpeed > 0f && minSpeed < 1.0f
+            if ((!hasMax && !hasMin) || bufferedDurationUs == androidx.media3.common.C.TIME_UNSET) {
+                return BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false, rebuilding = false)
             }
             val safeFloorUs = floorUs.coerceAtLeast(LIVE_AUTO_SPEED_MIN_FLOOR_MS * 1_000L)
-            if (bufferedDurationUs < safeFloorUs) {
-                return BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = true)
+            if (hasMin) {
+                val rebuildTriggerUs = (safeFloorUs - rebuildHysteresisUs.coerceAtLeast(0L)).coerceAtLeast(400_000L)
+                val shouldRebuild = if (wasRebuilding) {
+                    bufferedDurationUs < safeFloorUs
+                } else {
+                    bufferedDurationUs < rebuildTriggerUs
+                }
+                if (shouldRebuild) {
+                    return BufferDrivenLiveSpeedResult(
+                        speed = minSpeed,
+                        catchingUp = false,
+                        guarded = false,
+                        rebuilding = true,
+                    )
+                }
             }
-            val resumeThresholdUs = safeFloorUs + LIVE_BUFFER_CATCHUP_HYSTERESIS_US
+            if (bufferedDurationUs < safeFloorUs) {
+                return BufferDrivenLiveSpeedResult(
+                    speed = 1.0f,
+                    catchingUp = false,
+                    guarded = hasMax,
+                    rebuilding = false,
+                )
+            }
+            if (!hasMax || !allowCatchUp) {
+                return BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false, rebuilding = false)
+            }
+            val resumeThresholdUs = safeFloorUs + catchUpHysteresisUs.coerceAtLeast(0L)
             val shouldCatchUp = if (wasCatchingUp) {
                 bufferedDurationUs > safeFloorUs
             } else {
                 bufferedDurationUs >= resumeThresholdUs
             }
             return if (shouldCatchUp) {
-                BufferDrivenLiveSpeedResult(speed = maxSpeed, catchingUp = true, guarded = false)
+                BufferDrivenLiveSpeedResult(speed = maxSpeed, catchingUp = true, guarded = false, rebuilding = false)
             } else {
-                BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false)
+                BufferDrivenLiveSpeedResult(speed = 1.0f, catchingUp = false, guarded = false, rebuilding = false)
+            }
+        }
+
+        const val AUX_VOD_RAM_REBUILD_TRIGGER_US = 1_400_000L
+        const val AUX_VOD_RAM_REBUILD_EXIT_US = 2_000_000L
+        const val AUX_VOD_RAM_CATCHUP_MIN_US = 2_500_000L
+
+        internal data class AuxiliaryVodLiveSpeedResult(
+            val speed: Float,
+            val catchingUp: Boolean,
+            val vodRebuilding: Boolean,
+            val ramRebuilding: Boolean,
+        )
+
+        /**
+         * Computes live speed for PiP / MultiStream VOD Adblock streams whose RAM buffer is intentionally capped
+         * around 14-15s (below the 18s VOD edge safety floor). Uses the 12s rolling trough of `liveOffsetUs`
+         * (true distance to the VOD end) for the 18s floor / 14s..21s calm zone, while independently guarding
+         * the capped RAM buffer against slow-network stalls.
+         */
+        internal fun computeAuxiliaryVodLiveSpeed(
+            vodEdgeTroughUs: Long,
+            ramBufferedDurationUs: Long,
+            maxSpeed: Float,
+            wasCatchingUp: Boolean,
+            minSpeed: Float = 1.0f,
+            wasVodRebuilding: Boolean = false,
+            wasRamRebuilding: Boolean = false,
+            allowCatchUp: Boolean = true,
+        ): AuxiliaryVodLiveSpeedResult {
+            val hasMax = maxSpeed > 1.0f
+            val hasMin = minSpeed > 0f && minSpeed < 1.0f
+            if (!hasMax && !hasMin) {
+                return AuxiliaryVodLiveSpeedResult(
+                    speed = 1.0f,
+                    catchingUp = false,
+                    vodRebuilding = false,
+                    ramRebuilding = false,
+                )
+            }
+            if (hasMin && ramBufferedDurationUs != androidx.media3.common.C.TIME_UNSET) {
+                val shouldRebuildRam = if (wasRamRebuilding) {
+                    ramBufferedDurationUs < AUX_VOD_RAM_REBUILD_EXIT_US
+                } else {
+                    ramBufferedDurationUs < AUX_VOD_RAM_REBUILD_TRIGGER_US
+                }
+                if (shouldRebuildRam) {
+                    return AuxiliaryVodLiveSpeedResult(
+                        speed = minSpeed,
+                        catchingUp = false,
+                        vodRebuilding = false,
+                        ramRebuilding = true,
+                    )
+                }
+            }
+            val ramAllowsCatchUp = ramBufferedDurationUs == androidx.media3.common.C.TIME_UNSET ||
+                ramBufferedDurationUs >= AUX_VOD_RAM_CATCHUP_MIN_US
+            val vodResult = computeBufferDrivenLiveSpeed(
+                bufferedDurationUs = vodEdgeTroughUs,
+                floorUs = VOD_ADBLOCK_BUFFER_FLOOR_MS * 1_000L,
+                maxSpeed = maxSpeed,
+                wasCatchingUp = wasCatchingUp,
+                minSpeed = minSpeed,
+                wasRebuilding = wasVodRebuilding,
+                allowCatchUp = allowCatchUp && ramAllowsCatchUp,
+                catchUpHysteresisUs = VOD_ADBLOCK_CATCHUP_HYSTERESIS_US,
+                rebuildHysteresisUs = VOD_ADBLOCK_REBUILD_HYSTERESIS_US,
+            )
+            return AuxiliaryVodLiveSpeedResult(
+                speed = vodResult.speed,
+                catchingUp = vodResult.catchingUp,
+                vodRebuilding = vodResult.rebuilding,
+                ramRebuilding = false,
+            )
+        }
+
+        /**
+         * Shared safe live speed controller for auxiliary TV players (PiP and MultiStream).
+         *
+         * Strictly returns steady `1.0x` on Default / Stability presets (no custom live speeds configured)
+         * and during ad-backup playback, so default users experience zero behavior or performance change.
+         */
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        fun createAuxiliaryLivePlaybackSpeedControl(
+            context: android.content.Context,
+            isExperimentalVod: () -> Boolean,
+            isAdBreakActive: () -> Boolean = { false },
+        ): LivePlaybackSpeedControl {
+            val appCtx = context.applicationContext
+            val delegate = DefaultLivePlaybackSpeedControl.Builder().build()
+            var cachedPlaybackFloorMs: Long? = appCtx.prefs()
+                .getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
+            var configuredCustomMinSpeed = 1.0f
+            var configuredCustomMaxSpeed = 1.0f
+            var configuredMaxTargetOffsetUs = androidx.media3.common.C.TIME_UNSET
+            var bufferCatchUpActive = false
+            var bufferRebuildActive = false
+            var ramRebuildActive = false
+            val liveTroughTracker = LiveBufferTroughTracker()
+            val vodTroughTracker = LiveBufferTroughTracker(
+                windowMs = VOD_ADBLOCK_TROUGH_WINDOW_MS,
+                warmupMs = VOD_ADBLOCK_TROUGH_WARMUP_MS,
+                bucketMs = VOD_ADBLOCK_TROUGH_BUCKET_MS,
+            )
+            return object : LivePlaybackSpeedControl {
+                override fun setLiveConfiguration(liveConfiguration: MediaItem.LiveConfiguration) {
+                    cachedPlaybackFloorMs = appCtx.prefs()
+                        .getString(C.PLAYER_BUFFER_PLAYBACK, "2000")?.trim()?.toLongOrNull()
+                    val rawMin = liveConfiguration.minPlaybackSpeed
+                    configuredCustomMinSpeed = if (rawMin != androidx.media3.common.C.RATE_UNSET && rawMin > 0f && rawMin < 1.0f) {
+                        rawMin
+                    } else {
+                        1.0f
+                    }
+                    val rawMax = liveConfiguration.maxPlaybackSpeed
+                    configuredCustomMaxSpeed = if (rawMax != androidx.media3.common.C.RATE_UNSET && rawMax > 1.0f) {
+                        rawMax
+                    } else {
+                        1.0f
+                    }
+                    configuredMaxTargetOffsetUs = if (configuredCustomMaxSpeed > 1.0f && liveConfiguration.maxOffsetMs != androidx.media3.common.C.TIME_UNSET) {
+                        liveConfiguration.maxOffsetMs * 1_000L
+                    } else {
+                        androidx.media3.common.C.TIME_UNSET
+                    }
+                    bufferCatchUpActive = false
+                    bufferRebuildActive = false
+                    ramRebuildActive = false
+                    liveTroughTracker.reset()
+                    vodTroughTracker.reset()
+                    delegate.setLiveConfiguration(liveConfiguration)
+                }
+
+                override fun setTargetLiveOffsetOverrideUs(liveOffsetUs: Long) {
+                    val sanitized = sanitizeLiveOffsetOverrideUs(
+                        liveOffsetUs = liveOffsetUs,
+                        maxTargetOffsetUs = configuredMaxTargetOffsetUs,
+                        isTimeShifted = false,
+                        isExperimentalVod = isExperimentalVod(),
+                    )
+                    delegate.setTargetLiveOffsetOverrideUs(sanitized)
+                }
+
+                override fun notifyRebuffer() {
+                    delegate.notifyRebuffer()
+                }
+
+                override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float {
+                    if (configuredCustomMaxSpeed <= 1.0f && configuredCustomMinSpeed >= 1.0f) {
+                        return 1.0f
+                    }
+                    if (isAdBreakActive()) {
+                        bufferCatchUpActive = false
+                        bufferRebuildActive = false
+                        ramRebuildActive = false
+                        liveTroughTracker.reset()
+                        vodTroughTracker.reset()
+                        return 1.0f
+                    }
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    if (isExperimentalVod()) {
+                        liveTroughTracker.reset()
+                        vodTroughTracker.record(nowMs, liveOffsetUs)
+                        val result = computeAuxiliaryVodLiveSpeed(
+                            vodEdgeTroughUs = vodTroughTracker.currentTroughUs,
+                            ramBufferedDurationUs = bufferedDurationUs,
+                            maxSpeed = configuredCustomMaxSpeed,
+                            wasCatchingUp = bufferCatchUpActive,
+                            minSpeed = configuredCustomMinSpeed,
+                            wasVodRebuilding = bufferRebuildActive,
+                            wasRamRebuilding = ramRebuildActive,
+                            allowCatchUp = vodTroughTracker.isWarmedUp,
+                        )
+                        bufferCatchUpActive = result.catchingUp
+                        bufferRebuildActive = result.vodRebuilding
+                        ramRebuildActive = result.ramRebuilding
+                        return result.speed
+                    }
+                    vodTroughTracker.reset()
+                    ramRebuildActive = false
+                    val minSafeBufferUs = resolveLiveAutoSpeedMinBufferUs(
+                        playbackMs = cachedPlaybackFloorMs,
+                        swapPlusActive = false,
+                    )
+                    val targetFloorUs = if (configuredMaxTargetOffsetUs != androidx.media3.common.C.TIME_UNSET) {
+                        maxOf(minSafeBufferUs, configuredMaxTargetOffsetUs)
+                    } else {
+                        minSafeBufferUs
+                    }
+                    liveTroughTracker.record(nowMs, bufferedDurationUs)
+                    val result = computeBufferDrivenLiveSpeed(
+                        bufferedDurationUs = liveTroughTracker.currentTroughUs,
+                        floorUs = targetFloorUs,
+                        maxSpeed = configuredCustomMaxSpeed,
+                        wasCatchingUp = bufferCatchUpActive,
+                        minSpeed = configuredCustomMinSpeed,
+                        wasRebuilding = bufferRebuildActive,
+                        allowCatchUp = liveTroughTracker.isWarmedUp,
+                    )
+                    bufferCatchUpActive = result.catchingUp
+                    bufferRebuildActive = result.rebuilding
+                    return result.speed
+                }
+
+                override fun getTargetLiveOffsetUs(): Long = delegate.getTargetLiveOffsetUs()
             }
         }
 

@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">الدردشة متوقفة · ▲▼ اختيار · OK رد · رجوع خروج</string>
     <string name="tv_chat_reply_login_required">سجّل الدخول إلى Twitch للرد في الدردشة</string>
     <string name="tv_buffer_warning_title">إعدادات متقدمة</string>
-    <string name="tv_buffer_warning_summary">يوصى فقط بملفي الافتراضي والاستقرار. الوضع المخصص على مسؤوليتك الخاصة (قد يسبب تقطيعاً أو توقف البث) وغير مدعوم.</string>
+    <string name="tv_buffer_warning_summary">يوصى فقط بملفات الافتراضي وزمن الانتقال المنخفض والاستقرار. الوضع المخصص على مسؤوليتك الخاصة (قد يسبب تقطيعاً أو توقف البث) وغير مدعوم.</string>
     <string name="tv_buffer_preset">ملف التخزين المؤقت</string>
     <string name="tv_buffer_preset_default">افتراضي (موصى به)</string>
+    <string name="tv_buffer_preset_low_latency">زمن انتقال منخفض (لحاق تلقائي)</string>
     <string name="tv_buffer_preset_stability">الاستقرار (شبكة غير مستقرة)</string>
     <string name="tv_buffer_preset_custom">مخصص (متقدم)</string>
     <string name="tv_buffer_locked_hint">حوّل ملف التخزين المؤقت إلى مخصص لتعديل هذه القيم يدوياً</string>

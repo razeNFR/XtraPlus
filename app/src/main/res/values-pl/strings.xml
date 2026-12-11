@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">Czat wstrzymany · ▲▼ Wybierz · OK Odpowiedz · Wstecz Wyjdź</string>
     <string name="tv_chat_reply_login_required">Zaloguj się do Twitcha, aby odpowiadać na czacie</string>
     <string name="tv_buffer_warning_title">Ustawienia zaawansowane</string>
-    <string name="tv_buffer_warning_summary">Zalecane są tylko profile Domyślny i Stabilność. Tryb Własny używasz na własne ryzyko (może powodować buforowanie lub przerywanie) i nie jest objęty wsparciem.</string>
+    <string name="tv_buffer_warning_summary">Zalecane są tylko profile Domyślny, Niskie opóźnienie i Stabilność. Tryb Własny używasz na własne ryzyko (może powodować buforowanie lub przerywanie) i nie jest objęty wsparciem.</string>
     <string name="tv_buffer_preset">Profil bufora</string>
     <string name="tv_buffer_preset_default">Domyślny (Zalecany)</string>
+    <string name="tv_buffer_preset_low_latency">Niskie opóźnienie (Auto-doganianie)</string>
     <string name="tv_buffer_preset_stability">Stabilność (Niestabilna sieć)</string>
     <string name="tv_buffer_preset_custom">Własny (Zaawansowany)</string>
     <string name="tv_buffer_locked_hint">Przełącz profil bufora na Własny, aby ręcznie edytować te wartości</string>

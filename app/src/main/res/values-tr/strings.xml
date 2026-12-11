@@ -1579,9 +1579,10 @@
     <string name="tv_chat_scroll_hint_reply">Sohbet duraklatıldı · ▲▼ Seç · OK Yanıtla · Geri Çık</string>
     <string name="tv_chat_reply_login_required">Sohbette yanıt vermek için Twitch\'e giriş yapın</string>
     <string name="tv_buffer_warning_title">Gelişmiş ayarlar</string>
-    <string name="tv_buffer_warning_summary">Yalnızca Varsayılan ve Kararlılık profilleri önerilir. Özel mod kendi sorumluluğunuzdadır (tamponlama veya kesintilere yol açabilir) ve desteklenmez.</string>
+    <string name="tv_buffer_warning_summary">Yalnızca Varsayılan, Düşük gecikme ve Kararlılık profilleri önerilir. Özel mod kendi sorumluluğunuzdadır (tamponlama veya kesintilere yol açabilir) ve desteklenmez.</string>
     <string name="tv_buffer_preset">Tampon profili</string>
     <string name="tv_buffer_preset_default">Varsayılan (Önerilen)</string>
+    <string name="tv_buffer_preset_low_latency">Düşük gecikme (Otomatik yakalama)</string>
     <string name="tv_buffer_preset_stability">Kararlılık (Dengesiz ağ)</string>
     <string name="tv_buffer_preset_custom">Özel (Gelişmiş)</string>
     <string name="tv_buffer_locked_hint">Bu değerleri elle düzenlemek için Tampon profilini Özel olarak değiştirin</string>

@@ -1578,9 +1578,10 @@
     <string name="tv_chat_scroll_hint_reply">チャット一時停止 · ▲▼ 選択 · OK 返信 · 戻る 終了</string>
     <string name="tv_chat_reply_login_required">チャットで返信するにはTwitchにログインしてください</string>
     <string name="tv_buffer_warning_title">詳細設定</string>
-    <string name="tv_buffer_warning_summary">推奨されるのは「デフォルト」と「安定性」プリセットのみです。カスタムモードは自己責任（バッファリングや再生停止の原因になる可能性があります）となり、サポート対象外です。</string>
+    <string name="tv_buffer_warning_summary">推奨されるのは「デフォルト」「低遅延」「安定性」プリセットのみです。カスタムモードは自己責任（バッファリングや再生停止の原因になる可能性があります）となり、サポート対象外です。</string>
     <string name="tv_buffer_preset">バッファープリセット</string>
     <string name="tv_buffer_preset_default">デフォルト（推奨）</string>
+    <string name="tv_buffer_preset_low_latency">低遅延（自動追い付き）</string>
     <string name="tv_buffer_preset_stability">安定性（不安定な回線向け）</string>
     <string name="tv_buffer_preset_custom">カスタム（上級者向け）</string>
     <string name="tv_buffer_locked_hint">これらの値を手動で編集するにはバッファープリセットをカスタムに切り替えてください</string>
