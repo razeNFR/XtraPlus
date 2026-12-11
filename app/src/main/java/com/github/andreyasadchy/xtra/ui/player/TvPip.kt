@@ -371,6 +371,12 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
         val texture = frame.findViewById<TextureView>(R.id.tvPipTexture)
         slot.player = ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(pipLoadControl)
+            .setLivePlaybackSpeedControl(
+                ExoPlayerService.createAuxiliaryLivePlaybackSpeedControl(
+                    context = context,
+                    isExperimentalVod = { slot.experimentalVodActive },
+                )
+            )
             .setHandleAudioBecomingNoisy(false)
             .setVideoChangeFrameRateStrategy(androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .build().apply {
@@ -581,6 +587,7 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
                                 vod.masterUri,
                                 slidingWindowOnly = true,
                                 createdAtMs = vod.createdAtMs,
+                                allowCustomLiveSpeed = true,
                             )
                         )
                         activePlayer.prepare()
@@ -602,7 +609,7 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
                     MediaItem.Builder()
                         .setUri(url)
                         .setMimeType(MimeTypes.APPLICATION_M3U8)
-                        .setLiveConfiguration(ExoPlayerService.buildLiveConfiguration(activity))
+                        .setLiveConfiguration(ExoPlayerService.buildLiveConfiguration(activity, swapPlusActiveOverride = false))
                         .build()
                 )
                 activePlayer.prepare()
@@ -642,6 +649,7 @@ class TvPip(private val activity: MainActivity, private val container: ViewGroup
                                 vod.masterUri,
                                 slidingWindowOnly = true,
                                 createdAtMs = vod.createdAtMs,
+                                allowCustomLiveSpeed = true,
                             )
                         )
                         activePlayer.prepare()
