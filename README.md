@@ -7,6 +7,15 @@ One single APK adapts automatically to your device — bringing a dedicated remo
 
 <br clear="left"/>
 
+[![Windows Desktop](https://img.shields.io/badge/Windows-XtraPlus%20Desktop-0078D6?logo=windows&logoColor=white)](https://github.com/razeNFR/XtraPlus-Desktop)
+
+### XtraPlus Ecosystem
+
+| Platform | Repository | Description |
+|---|---|---|
+| 📱📺 **Android Mobile & TV** | [**XtraPlus**](https://github.com/razeNFR/XtraPlus) *(current)* | Native Android phone, tablet & Android TV client |
+| 💻 **Windows (PC)** | [**XtraPlus Desktop**](https://github.com/razeNFR/XtraPlus-Desktop) | Native Windows client (adblock, 1440p/4K, multi-stream, popout windows, full chat) |
+
 | TV Home | Mobile Home |
 | :---: | :---: |
 | <img src="docs/screenshots/home.jpg" width="580"/> | <img src="docs/screenshots/mobile_home.jpg" width="160"/> |
