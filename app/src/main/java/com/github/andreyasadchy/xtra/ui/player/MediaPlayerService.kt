@@ -818,7 +818,10 @@ class MediaPlayerService : BasePlaybackService() {
                             }
                         setDefaultQuality()
                         serviceListener?.changePlayerMode()
-                        quality?.url?.let { url ->
+                        if (quality?.name == VideoQuality.CHAT_ONLY_QUALITY) {
+                            loaded = true
+                            serviceListener?.loaded()
+                        } else quality?.url?.let { url ->
                             serviceListener?.changeSurfaceVisibility(quality?.name != VideoQuality.AUDIO_ONLY_QUALITY)
                             player.reset()
                             player.setDataSource(url)

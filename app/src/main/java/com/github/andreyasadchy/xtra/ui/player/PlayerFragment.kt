@@ -2779,7 +2779,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     private fun isPortraitFullscreenButtonVisible(activeMode: Boolean): Boolean {
         val b = _binding ?: return false
-        return !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible && !isChatOnlyQuality() &&
+        return !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible && !isChatOnlyMode() &&
             (activeMode || requireContext().prefs().getBoolean(C.PLAYER_PORTRAIT_FULLSCREEN, false))
     }
 
@@ -2955,7 +2955,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
      */
     private fun applyPortraitFullscreenMode(enabled: Boolean) {
         val b = _binding ?: return
-        val actual = enabled && !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible && !isChatOnlyQuality()
+        val actual = enabled && !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible && !isChatOnlyMode()
         isPortraitFullscreen = actual
         with(b) {
             if (actual) {
@@ -3086,7 +3086,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     aspectRatio.visibility = View.GONE
                     toggleChat.visibility = View.GONE
                 }
-                val wantPortraitFs = !isChatOnlyQuality() && shouldAutoEnablePortraitFullscreen(
+                val wantPortraitFs = !isChatOnlyMode() && shouldAutoEnablePortraitFullscreen(
                     isTv = isTv,
                     isPortrait = true,
                     isMaximized = isMaximized,
@@ -3867,7 +3867,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
     }
 
-    private fun isChatOnlyQuality(): Boolean =
+    fun isChatOnlyMode(): Boolean =
         playbackService?.quality?.name == VideoQuality.CHAT_ONLY_QUALITY
 
     /** Mobile portrait Chat-Only: keeps center/bottom video controls hidden while the top header bar stays visible. */
@@ -3959,6 +3959,12 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     fun changePlayerMode() {
         with(binding) {
             applyMobileCompactChatOnlyMode()
+            if (isChatOnlyMode()) {
+                if (chatFragment?.isHybridReplayActive() == true) {
+                    chatFragment?.stopHybridReplay()
+                }
+                chatFragment?.flushDelayedMessagesIfBypassed()
+            }
             // casting: the controls hide as usual (the cover shows where it plays), no picture in picture
             if (canEnterPictureInPicture() || isCasting) {
                 if (!controllerHideOnTouch && !controllerIsAnimating && controllerAutoHide && !binding.playerControls.progressBar.isPressed) {
@@ -4064,6 +4070,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
      * the live stream is still loading its initial picture (preventing early "future" chat messages).
      */
     fun shouldHoldExperimentalChat(): Boolean {
+        if (isChatOnlyMode()) return false
         if (isExperimentalVodActive()) return true
         val ctx = context ?: return false
         if (!com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.isExperimentalEnabled(ctx)) {
@@ -4565,7 +4572,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private var expArchiveLookupFailedAt = 0L
 
     private fun syncExperimentalChatState() {
-        if (!isExperimentalVodActive()) {
+        if (isChatOnlyMode() || !isExperimentalVodActive()) {
             if (chatFragment?.isHybridReplayActive() == true) {
                 chatFragment?.stopHybridReplay()
             }
@@ -12548,7 +12555,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             useController = true
             if (isPortrait) {
                 syncPortraitFullscreenButton(activeMode = false)
-                val wantPortraitFs = !isChatOnlyQuality() && shouldAutoEnablePortraitFullscreen(
+                val wantPortraitFs = !isChatOnlyMode() && shouldAutoEnablePortraitFullscreen(
                     isTv = isTv,
                     isPortrait = true,
                     isMaximized = true,

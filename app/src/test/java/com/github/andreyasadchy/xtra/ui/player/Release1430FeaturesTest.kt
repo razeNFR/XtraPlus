@@ -1,6 +1,8 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import androidx.media3.common.Player
 import com.github.andreyasadchy.xtra.model.VideoQuality
+import com.github.andreyasadchy.xtra.ui.chat.ChatViewModel
 import com.github.andreyasadchy.xtra.ui.common.VideosAdapter
 import com.github.andreyasadchy.xtra.ui.view.PlayerLayout
 import org.junit.Assert.assertEquals
@@ -154,5 +156,27 @@ class Release1430FeaturesTest {
         // Removed progress -> only removed item index
         val cleared = mapOf(102L to 25_000L, 103L to 1_000L)
         assertEquals(listOf(0), VideosAdapter.findChangedPositionIndices(ids, updated, cleared))
+    }
+
+    @Test
+    fun chatDelayMode_bypassesAllDelaysInChatOnlyMode() {
+        // Chat-Only bypass overrides Auto (1), Manual (2), and forced experimental Auto delay
+        assertEquals(0, ChatViewModel.resolveEffectiveDelayMode(prefMode = 1, forceAuto = false, bypassDelay = true))
+        assertEquals(0, ChatViewModel.resolveEffectiveDelayMode(prefMode = 2, forceAuto = false, bypassDelay = true))
+        assertEquals(0, ChatViewModel.resolveEffectiveDelayMode(prefMode = 1, forceAuto = true, bypassDelay = true))
+        assertEquals(0, ChatViewModel.resolveEffectiveDelayMode(prefMode = 0, forceAuto = true, bypassDelay = true))
+        // Normal video playback keeps existing preference & forceAuto semantics untouched
+        assertEquals(1, ChatViewModel.resolveEffectiveDelayMode(prefMode = 0, forceAuto = true, bypassDelay = false))
+        assertEquals(2, ChatViewModel.resolveEffectiveDelayMode(prefMode = 2, forceAuto = false, bypassDelay = false))
+        assertEquals(1, ChatViewModel.resolveEffectiveDelayMode(prefMode = 1, forceAuto = false, bypassDelay = false))
+        assertEquals(0, ChatViewModel.resolveEffectiveDelayMode(prefMode = 0, forceAuto = false, bypassDelay = false))
+    }
+
+    @Test
+    fun streamPictureEpoch_notReportedWhenLocalVideoOffOrIdle() {
+        assertFalse(ExoPlayerService.shouldReportStreamPictureEpoch(localVideoOff = true, playbackState = Player.STATE_READY))
+        assertFalse(ExoPlayerService.shouldReportStreamPictureEpoch(localVideoOff = false, playbackState = Player.STATE_IDLE))
+        assertTrue(ExoPlayerService.shouldReportStreamPictureEpoch(localVideoOff = false, playbackState = Player.STATE_READY))
+        assertTrue(ExoPlayerService.shouldReportStreamPictureEpoch(localVideoOff = false, playbackState = Player.STATE_BUFFERING))
     }
 }
