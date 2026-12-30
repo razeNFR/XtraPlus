@@ -11,6 +11,8 @@ class ChatLayout : RelativeLayout {
     constructor(context: Context, attrs: AttributeSet, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
 
     var isPortrait = false
+    /** Mobile portrait compact player header height override in pixels (0 = standard 16:9 video height). */
+    var compactPlayerHeightPx = 0
     /** Mobile fullscreen portrait mode: fraction of parent height occupied by the bottom chat overlay (0f = off). */
     var portraitOverlayFraction = 0f
 
@@ -30,10 +32,10 @@ class ChatLayout : RelativeLayout {
                 MeasureSpec.makeMeasureSpec(totalHeight, MeasureSpec.EXACTLY)
             )
         } else if (isPortrait) {
-            val playerHeight = (measuredWidth / (16f / 9f)).toInt()
+            val playerHeight = PlayerLayout.resolvePortraitHeightPx(measuredWidth, compactPlayerHeightPx)
             super.onMeasure(
                 widthMeasureSpec,
-                MeasureSpec.makeMeasureSpec(measuredHeight - playerHeight, MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec((measuredHeight - playerHeight).coerceAtLeast(0), MeasureSpec.EXACTLY)
             )
         }
     }

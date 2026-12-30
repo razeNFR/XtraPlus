@@ -179,6 +179,10 @@ class ExoPlayerFragment : PlayerFragment() {
 
     override fun syncPlayPauseButtonVisibility() {
         if (view == null) return
+        if (isMobileCompactChatOnly) {
+            hideMobileCompactChatOnlyControls()
+            return
+        }
         if (isCasting) {
             // the events of the stopped local player can show buttons again
             hideCastControls()
@@ -809,6 +813,11 @@ class ExoPlayerFragment : PlayerFragment() {
     }
 
     override fun updateProgress() {
+        if (isMobileCompactChatOnly) {
+            binding.playerControls.root.removeCallbacks(updateProgressAction)
+            hideMobileCompactChatOnlyControls()
+            return
+        }
         if (isCasting) {
             updateCastProgress()
             return

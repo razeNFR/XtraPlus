@@ -131,6 +131,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private var isPortrait = false
     /** Mobile only: vertical fullscreen portrait mode (full-height video + bottom overlaid chat). */
     private var isPortraitFullscreen = false
+    /** Mobile portrait only: collapses blank 16:9 video area into a compact header bar in Chat-Only mode. */
+    protected var isMobileCompactChatOnly = false
+    private val chatOnlyHiddenViews = HashMap<View, Int>()
     private var portraitFullscreenUserOverride: Boolean? = null
     private var lastPipPlaying = true
     private var lastPipAutoEnter: Boolean? = null
@@ -190,6 +193,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private fun isFreeZoomEnabled(): Boolean {
         val ctx = context ?: return false
         return !isTv &&
+            !isMobileCompactChatOnly &&
             isMaximized &&
             playbackService?.castActive != true &&
             ctx.prefs().getBoolean(C.PLAYER_FREE_ZOOM, true)
@@ -203,6 +207,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private val hold2xRunnable = Runnable { activateHoldFor2xSpeed() }
 
     private fun isHold2xEnabled(): Boolean {
+        if (isMobileCompactChatOnly) return false
         val ctx = context ?: return false
         val serviceType = playbackService?.type ?: return false
         return canHoldFor2xSpeed(
@@ -372,6 +377,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private val doubleTapSeekCommitRunnable = Runnable { commitAndHideDoubleTapSeek(commitLiveDvr = true) }
 
     private fun isDoubleTapSeekSupported(zone: Int): Boolean {
+        if (isMobileCompactChatOnly) return false
         val serviceType = playbackService?.type ?: return false
         val prefEnabled = context?.prefs()?.getBoolean(C.PLAYER_DOUBLE_TAP_SEEK, false) == true
         return canDoubleTapSeek(
@@ -393,6 +399,11 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     private fun syncMobileSeekButtonsVisibility() {
         if (isTv) return
         val b = _binding ?: return
+        if (isMobileCompactChatOnly) {
+            b.playerControls.rewind.visibility = View.GONE
+            b.playerControls.fastForward.visibility = View.GONE
+            return
+        }
         val serviceType = playbackService?.type ?: return
         if (serviceType == BasePlaybackService.STREAM) {
             syncMobileLiveRewindButton()
@@ -409,7 +420,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
     }
 
     private fun isSwipeGesturesEnabled(): Boolean =
-        !isTv && (context?.prefs()?.getBoolean(C.PLAYER_SWIPE_GESTURES, false) == true)
+        !isTv && !isMobileCompactChatOnly && (context?.prefs()?.getBoolean(C.PLAYER_SWIPE_GESTURES, false) == true)
 
     private var swipeGestureCandidateZone = 0
     private var activeSwipeGesture = 0
@@ -2768,7 +2779,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     private fun isPortraitFullscreenButtonVisible(activeMode: Boolean): Boolean {
         val b = _binding ?: return false
-        return !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible &&
+        return !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible && !isChatOnlyQuality() &&
             (activeMode || requireContext().prefs().getBoolean(C.PLAYER_PORTRAIT_FULLSCREEN, false))
     }
 
@@ -2944,7 +2955,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
      */
     private fun applyPortraitFullscreenMode(enabled: Boolean) {
         val b = _binding ?: return
-        val actual = enabled && !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible
+        val actual = enabled && !isTv && isPortrait && isMaximized && !b.castOverlay.isVisible && !isChatOnlyQuality()
         isPortraitFullscreen = actual
         with(b) {
             if (actual) {
@@ -3075,7 +3086,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     aspectRatio.visibility = View.GONE
                     toggleChat.visibility = View.GONE
                 }
-                val wantPortraitFs = shouldAutoEnablePortraitFullscreen(
+                val wantPortraitFs = !isChatOnlyQuality() && shouldAutoEnablePortraitFullscreen(
                     isTv = isTv,
                     isPortrait = true,
                     isMaximized = isMaximized,
@@ -3222,6 +3233,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                     }
                 }
             }
+            applyMobileCompactChatOnlyMode()
         }
     }
 
@@ -3855,8 +3867,98 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
     }
 
+    private fun isChatOnlyQuality(): Boolean =
+        playbackService?.quality?.name == VideoQuality.CHAT_ONLY_QUALITY
+
+    /** Mobile portrait Chat-Only: keeps center/bottom video controls hidden while the top header bar stays visible. */
+    protected fun hideMobileCompactChatOnlyControls() {
+        val b = _binding ?: return
+        if (!isMobileCompactChatOnly) return
+        with(b.playerControls) {
+            listOfNotNull(
+                playPause,
+                rewind,
+                fastForward,
+                bottomLeftScroll,
+                bottomRightLayout,
+                position,
+                bottomLayout,
+                duration,
+            ).forEach { view ->
+                if (view.visibility != View.GONE) {
+                    chatOnlyHiddenViews.putIfAbsent(view, view.visibility)
+                    view.visibility = View.GONE
+                }
+            }
+        }
+    }
+
+    /**
+     * Mobile portrait only: collapses the blank 16:9 video box into a slim top header bar while in Chat-Only mode
+     * so chat fills almost the entire screen, and restores the full player immediately on video quality / landscape / minimize.
+     */
+    private fun applyMobileCompactChatOnlyMode() {
+        val b = _binding ?: return
+        val active = shouldUseMobileCompactChatOnly(
+            isTv = isTv,
+            isPortrait = isPortrait,
+            isMaximized = isMaximized,
+            isCastActive = isCasting || playbackService?.castActive == true || b.castOverlay.isVisible,
+            qualityName = playbackService?.quality?.name,
+        )
+        if (active) {
+            resetVideoZoom(animate = false)
+            cancelSwipeGestureIndicator()
+            cancelOrEndHoldFor2xSpeed(restoreSpeed = false)
+            commitAndHideDoubleTapSeek(commitLiveDvr = false)
+            if (isPortraitFullscreen) {
+                applyPortraitFullscreenMode(false)
+            }
+            isMobileCompactChatOnly = true
+            b.aspectRatioFrameLayout.visibility = View.INVISIBLE
+            b.bufferingIndicator.visibility = View.GONE
+            val targetHeightPx = resolveMobileCompactChatOnlyHeightPx(resources.displayMetrics.density)
+            if (b.playerLayout.compactPortraitHeightPx != targetHeightPx) {
+                b.playerLayout.compactPortraitHeightPx = targetHeightPx
+                b.playerLayout.requestLayout()
+            }
+            if (b.chatLayout.compactPlayerHeightPx != targetHeightPx) {
+                b.chatLayout.compactPlayerHeightPx = targetHeightPx
+                b.chatLayout.requestLayout()
+            }
+            hideMobileCompactChatOnlyControls()
+        } else {
+            val wasActive = isMobileCompactChatOnly
+            isMobileCompactChatOnly = false
+            if (wasActive || b.aspectRatioFrameLayout.visibility == View.INVISIBLE) {
+                b.aspectRatioFrameLayout.visibility = View.VISIBLE
+            }
+            if (b.playerLayout.compactPortraitHeightPx != 0) {
+                b.playerLayout.compactPortraitHeightPx = 0
+                b.playerLayout.requestLayout()
+            }
+            if (b.chatLayout.compactPlayerHeightPx != 0) {
+                b.chatLayout.compactPlayerHeightPx = 0
+                b.chatLayout.requestLayout()
+            }
+            if (chatOnlyHiddenViews.isNotEmpty()) {
+                chatOnlyHiddenViews.forEach { (view, visibility) ->
+                    if (view.visibility == View.GONE && !castHiddenViews.containsKey(view)) {
+                        view.visibility = visibility
+                    }
+                }
+                chatOnlyHiddenViews.clear()
+            }
+            if (wasActive && isMaximized) {
+                syncPlayPauseButtonVisibility()
+                syncMobileSeekButtonsVisibility()
+            }
+        }
+    }
+
     fun changePlayerMode() {
         with(binding) {
+            applyMobileCompactChatOnlyMode()
             // casting: the controls hide as usual (the cover shows where it plays), no picture in picture
             if (canEnterPictureInPicture() || isCasting) {
                 if (!controllerHideOnTouch && !controllerIsAnimating && controllerAutoHide && !binding.playerControls.progressBar.isPressed) {
@@ -4313,7 +4415,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         if (playbackService?.type != BasePlaybackService.STREAM) {
             return
         }
-        if (!isMobileSeekButtonsEnabled() || !isTvLiveTimeline() || isCasting) {
+        if (isMobileCompactChatOnly || !isMobileSeekButtonsEnabled() || !isTvLiveTimeline() || isCasting) {
             controls.rewind.visibility = View.GONE
             controls.fastForward.visibility = View.GONE
             return
@@ -4350,6 +4452,10 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     protected fun updateTvLiveTimeline() {
         if (_binding == null || tvScrubPosition >= 0) {
+            return
+        }
+        if (isMobileCompactChatOnly) {
+            hideMobileCompactChatOnlyControls()
             return
         }
         with(binding.playerControls) {
@@ -12297,6 +12403,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         }
         with(binding) {
             isMaximized = false
+            applyMobileCompactChatOnlyMode()
             exitStatsFreeMove(restorePrevious = false)
             syncStatsOverlayFromPrefs(resetHistory = false)
             playerControls.portraitFullscreen?.visibility = View.GONE
@@ -12439,15 +12546,9 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 chatFragment?.toggleBackPressedCallback(true)
             }
             useController = true
-            if (!controllerHideOnTouch) {
-                showController(force = true)
-                updateProgress()
-            } else if (isTv) {
-                updateTvClockVisibility()
-            }
             if (isPortrait) {
                 syncPortraitFullscreenButton(activeMode = false)
-                val wantPortraitFs = shouldAutoEnablePortraitFullscreen(
+                val wantPortraitFs = !isChatOnlyQuality() && shouldAutoEnablePortraitFullscreen(
                     isTv = isTv,
                     isPortrait = true,
                     isMaximized = true,
@@ -12467,6 +12568,13 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 if (isChatOpen) {
                     showChatLayout()
                 }
+            }
+            applyMobileCompactChatOnlyMode()
+            if (!controllerHideOnTouch) {
+                showController(force = true)
+                updateProgress()
+            } else if (isTv) {
+                updateTvClockVisibility()
             }
             slidingLayout.animate().apply {
                 translationX(0f)
@@ -12905,6 +13013,8 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 it.setMainContentFocusable(true)
             }
         }
+        isMobileCompactChatOnly = false
+        chatOnlyHiddenViews.clear()
         super.onDestroyView()
         _binding = null
     }
@@ -13293,5 +13403,28 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 !isCasting &&
                 !keepAudioOnPipClosed
         }
+
+        internal const val MOBILE_COMPACT_CHAT_ONLY_HEIGHT_DP = 108f
+
+        /**
+         * Mobile portrait: collapses the blank 16:9 video box into a slim top header bar while in Chat-Only mode
+         * so chat occupies almost the entire screen. Never activates on TV, landscape, minimized, or Cast.
+         */
+        internal fun shouldUseMobileCompactChatOnly(
+            isTv: Boolean,
+            isPortrait: Boolean,
+            isMaximized: Boolean,
+            isCastActive: Boolean,
+            qualityName: String?,
+        ): Boolean {
+            return !isTv &&
+                isPortrait &&
+                isMaximized &&
+                !isCastActive &&
+                qualityName == VideoQuality.CHAT_ONLY_QUALITY
+        }
+
+        internal fun resolveMobileCompactChatOnlyHeightPx(density: Float): Int =
+            (MOBILE_COMPACT_CHAT_ONLY_HEIGHT_DP * density.coerceAtLeast(0.5f)).toInt()
     }
 }

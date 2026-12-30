@@ -1513,6 +1513,7 @@ class ExoPlayerService : BasePlaybackService() {
                     // and Bluetooth keyboards / remotes / HDMI audio sinks going idle must never pause the stream
                     setAudioAttributes(com.github.andreyasadchy.xtra.ui.tv.TvPlaybackSignals.playerAttributes, false)
                     setHandleAudioBecomingNoisy(false)
+                    setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
                 } else {
                     setAudioAttributes(AudioAttributes.DEFAULT, prefs().getBoolean(C.PLAYER_AUDIO_FOCUS, false))
                     setHandleAudioBecomingNoisy(prefs().getBoolean(C.PLAYER_HANDLE_AUDIO_BECOMING_NOISY, true))
@@ -3594,6 +3595,7 @@ class ExoPlayerService : BasePlaybackService() {
                     // TV: the sound of a film, the audio focus is held by the app for every player (TvPlaybackSignals)
                     setAudioAttributes(com.github.andreyasadchy.xtra.ui.tv.TvPlaybackSignals.playerAttributes, false)
                     setHandleAudioBecomingNoisy(false)
+                    setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
                 } else {
                     setAudioAttributes(AudioAttributes.DEFAULT, prefs().getBoolean(C.PLAYER_AUDIO_FOCUS, false))
                     setHandleAudioBecomingNoisy(prefs().getBoolean(C.PLAYER_HANDLE_AUDIO_BECOMING_NOISY, true))
@@ -5834,11 +5836,12 @@ class ExoPlayerService : BasePlaybackService() {
                             } else {
                                 -1
                             },
-                            if (player.isPlaying && showSeekbar) {
-                                player.playbackParameters.speed
-                            } else {
-                                0f
-                            }
+                            resolveMediaSessionPlaybackSpeed(
+                                isPlaying = player.isPlaying,
+                                showSeekbar = showSeekbar,
+                                playerSpeed = player.playbackParameters.speed,
+                                isTv = isTvDevice,
+                            )
                         )
                         setBufferedPosition(
                             if (showSeekbar) {
@@ -7621,6 +7624,25 @@ class ExoPlayerService : BasePlaybackService() {
             if (responseCode != 404 || !isManifest || streamPictureShown || isCustomProxy) return false
             val lower = requestUrl?.lowercase() ?: return false
             return lower.contains("usher.ttvnw.net/") && lower.contains("/channel/hls/")
+        }
+
+        /**
+         * Speed reported to Android's MediaSession PlaybackState. On Android TV / Fire OS, live streams do not show
+         * a seekbar (position = -1) yet must still report active playback speed (1f, matching MultiStreamFragment)
+         * rather than 0f so the platform does not consider playback stalled/idle.
+         */
+        internal fun resolveMediaSessionPlaybackSpeed(
+            isPlaying: Boolean,
+            showSeekbar: Boolean,
+            playerSpeed: Float,
+            isTv: Boolean,
+        ): Float {
+            if (!isPlaying) return 0f
+            return when {
+                showSeekbar -> playerSpeed
+                isTv -> 1f
+                else -> 0f
+            }
         }
     }
 }
