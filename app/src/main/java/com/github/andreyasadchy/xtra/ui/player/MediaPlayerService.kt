@@ -818,7 +818,10 @@ class MediaPlayerService : BasePlaybackService() {
                             }
                         setDefaultQuality()
                         serviceListener?.changePlayerMode()
-                        quality?.url?.let { url ->
+                        if (quality?.name == VideoQuality.CHAT_ONLY_QUALITY) {
+                            loaded = true
+                            serviceListener?.loaded()
+                        } else quality?.url?.let { url ->
                             serviceListener?.changeSurfaceVisibility(quality?.name != VideoQuality.AUDIO_ONLY_QUALITY)
                             player.reset()
                             player.setDataSource(url)
@@ -1446,6 +1449,7 @@ class MediaPlayerService : BasePlaybackService() {
 
     private fun updatePlaybackState(error: Boolean = false) {
         player?.let { player ->
+            val isTv = resources.getBoolean(R.bool.isTv)
             val showSeekbar = showStreamNotificationSeekbar || error || player.duration != -1
             session?.setPlaybackState(
                 PlaybackState.Builder().apply {
@@ -1460,13 +1464,14 @@ class MediaPlayerService : BasePlaybackService() {
                         } else {
                             -1
                         },
-                        if (player.isPlaying && showSeekbar) {
-                            player.playbackParams.speed
-                        } else {
-                            0f
-                        }
+                        ExoPlayerService.resolveMediaSessionPlaybackSpeed(
+                            isPlaying = player.isPlaying,
+                            showSeekbar = showSeekbar,
+                            playerSpeed = player.playbackParams.speed,
+                            isTv = isTv,
+                        )
                     )
-                    val isTvStream = resources.getBoolean(R.bool.isTv) && type == STREAM
+                    val isTvStream = isTv && type == STREAM
                     setActions(
                         (PlaybackState.ACTION_STOP
                                 or PlaybackState.ACTION_PAUSE

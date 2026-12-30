@@ -15,7 +15,6 @@ import androidx.paging.PagingDataAdapter
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import coil3.imageLoader
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
@@ -106,7 +105,6 @@ class FollowedGamesAdapter(
                             ImageRequest.Builder(fragment.requireContext()).apply {
                                 data(item.boxArt)
                                 if (isTv) size(160, 214)
-                                if (!isTv) diskCachePolicy(CachePolicy.DISABLED)
                                 crossfade(!isTv)
                                 target(gameImage)
                             }.build()

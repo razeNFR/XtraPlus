@@ -11,7 +11,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import coil3.imageLoader
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.target
@@ -24,6 +23,7 @@ import com.github.andreyasadchy.xtra.model.ui.Bookmark
 import com.github.andreyasadchy.xtra.model.ui.BookmarkIgnoredUser
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.ui.channel.ChannelPagerFragmentDirections
+import com.github.andreyasadchy.xtra.ui.common.VideosAdapter
 import com.github.andreyasadchy.xtra.ui.game.GameMediaFragmentDirections
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
@@ -52,6 +52,10 @@ class BookmarksAdapter(
                     oldItem.duration == newItem.duration
     }) {
 
+    companion object {
+        private const val PAYLOAD_PROGRESS = "progress"
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PagingViewHolder {
         val binding = FragmentVideosListItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return PagingViewHolder(binding, fragment)
@@ -61,12 +65,28 @@ class BookmarksAdapter(
         holder.bind(getItem(position))
     }
 
-    private var positions: List<VideoPosition>? = null
+    override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_PROGRESS }) {
+            holder.bindProgressOnly(getItem(position))
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
+    }
+
+    private var positionsById: Map<Long, Long> = emptyMap()
 
     fun setVideoPositions(positions: List<VideoPosition>) {
-        this.positions = positions
-        if (itemCount != 0) {
-            notifyDataSetChanged()
+        val oldMap = positionsById
+        val newMap = HashMap<Long, Long>(positions.size).apply {
+            for (pos in positions) {
+                put(pos.id, pos.position)
+            }
+        }
+        positionsById = newMap
+        if (currentList.isEmpty() || oldMap == newMap) return
+        val ids = currentList.map { it.videoId?.toLongOrNull() }
+        for (index in VideosAdapter.findChangedPositionIndices(ids, oldMap, newMap)) {
+            notifyItemChanged(index, PAYLOAD_PROGRESS)
         }
     }
 
@@ -83,6 +103,21 @@ class BookmarksAdapter(
         private val binding: FragmentVideosListItemBinding,
         private val fragment: Fragment,
     ) : RecyclerView.ViewHolder(binding.root) {
+        fun bindProgressOnly(item: Bookmark?) {
+            if (item == null) {
+                binding.progressBar.visibility = View.GONE
+                return
+            }
+            val durationSeconds = item.duration?.let { duration -> duration.toIntOrNull() ?: TwitchApiHelper.getDuration(duration) }
+            val position = item.videoId?.toLongOrNull()?.let { positionsById[it] }
+            if (position != null && durationSeconds != null && durationSeconds > 0L) {
+                binding.progressBar.progress = (position / (durationSeconds * 10)).toInt()
+                binding.progressBar.visibility = View.VISIBLE
+            } else {
+                binding.progressBar.visibility = View.GONE
+            }
+        }
+
         fun bind(item: Bookmark?) {
             with(binding) {
                 if (item != null) {
@@ -116,7 +151,6 @@ class BookmarksAdapter(
                         )
                     }
                     val durationSeconds = item.duration?.let { duration -> duration.toIntOrNull() ?: TwitchApiHelper.getDuration(duration) }
-                    val position = item.videoId?.toLongOrNull()?.let { id -> positions?.find { it.id == id }?.position }
                     val ignore = ignored?.find { it.userId == item.userId } != null
                     val isTv = com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(context)
                     val bookmarkVideo = Video(
@@ -136,6 +170,7 @@ class BookmarksAdapter(
                         animatedPreviewURL = item.animatedPreviewURL,
                     )
                     root.setOnClickListener {
+                        val position = item.videoId?.toLongOrNull()?.let { positionsById[it] }
                         (fragment.activity as MainActivity).startVideo(
                             bookmarkVideo,
                             position,
@@ -143,6 +178,7 @@ class BookmarksAdapter(
                         )
                     }
                     root.setOnLongClickListener {
+                        val position = item.videoId?.toLongOrNull()?.let { positionsById[it] }
                         if (isTv) {
                             val activity = fragment.activity as? MainActivity ?: return@setOnLongClickListener true
                             val hasProgress = position != null && position > 0L
@@ -236,7 +272,6 @@ class BookmarksAdapter(
                     fragment.requireContext().imageLoader.enqueue(
                         ImageRequest.Builder(fragment.requireContext()).apply {
                             data(item.thumbnail)
-                            diskCachePolicy(CachePolicy.DISABLED)
                             crossfade(true)
                             target(thumbnail)
                         }.build()
@@ -305,7 +340,6 @@ class BookmarksAdapter(
                         fragment.requireContext().imageLoader.enqueue(
                             ImageRequest.Builder(fragment.requireContext()).apply {
                                 data(item.userLogo)
-                                diskCachePolicy(CachePolicy.DISABLED)
                                 if (context.prefs().getBoolean(C.UI_ROUND_USER_IMAGE, true)) {
                                     transformations(CircleCropTransformation())
                                 }
@@ -332,12 +366,7 @@ class BookmarksAdapter(
                     } else {
                         username.visibility = View.GONE
                     }
-                    if (position != null && durationSeconds != null && durationSeconds > 0L) {
-                        progressBar.progress = (position / (durationSeconds * 10)).toInt()
-                        progressBar.visibility = View.VISIBLE
-                    } else {
-                        progressBar.visibility = View.GONE
-                    }
+                    bindProgressOnly(item)
                     val videoTitle = item.title
                     if (!videoTitle.isNullOrBlank()) {
                         title.visibility = View.VISIBLE

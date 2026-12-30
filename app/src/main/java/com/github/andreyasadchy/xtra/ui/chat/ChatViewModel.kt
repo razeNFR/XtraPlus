@@ -1289,16 +1289,16 @@ class ChatViewModel(
                 }
 
                 if (list.isNotEmpty()) {
-                    if (forceAutoDelay?.invoke() == true) {
+                    if (isForceAutoDelayActive()) {
                         var waitedSteps = 0
-                        while (waitedSteps < 60 && forceAutoDelay?.invoke() == true &&
+                        while (waitedSteps < 60 && isForceAutoDelayActive() &&
                             runCatching { programTime?.invoke() }.getOrNull() == null
                         ) {
                             delay(100L)
                             waitedSteps++
                         }
                     }
-                    if (forceAutoDelay?.invoke() == true) {
+                    if (isForceAutoDelayActive()) {
                         val nowMs = com.github.andreyasadchy.xtra.util.TwitchClock.nowMs()
                         val cutoffMs = runCatching { programTime?.invoke() }.getOrNull()?.plus(chatterBaselineLatencyMs)
                             ?: (nowMs - com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.TARGET_OFFSET_MS + chatterBaselineLatencyMs)
@@ -1425,6 +1425,8 @@ class ChatViewModel(
     var programTime: (() -> Long?)? = null
     /** Forces live chat into Auto delay mode without overwriting user prefs while Experimental VOD Adblock is active. */
     var forceAutoDelay: (() -> Boolean)? = null
+    /** Bypasses live chat delay completely when there is no active video playback to sync with (e.g., Chat-Only mode). */
+    var bypassDelay: (() -> Boolean)? = null
     /** Live stream metadata provider from PlayerFragment / MultiStreamFragment for Spade watch-time and Drops. */
     var streamMetadataProvider: (() -> StreamWatchMetadata?)? = null
     /** Typical Twitch Low-Latency stream lag (~2.0s) already experienced by chatters when sending `tmi-sent-ts`. */
@@ -1455,16 +1457,24 @@ class ChatViewModel(
     /** The live chat waits for the stream: "chat_delay_mode" 0 off, 1 auto, 2 manual ("chat_delay_seconds"). */
     private fun delayMode() = applicationContext.prefs().getString(C.CHAT_DELAY_MODE, "1")?.toIntOrNull() ?: 1
 
-    private fun effectiveDelayMode(): Int = if (forceAutoDelay?.invoke() == true) 1 else delayMode()
+    private fun isDelayBypassed(): Boolean = bypassDelay?.invoke() == true
 
-    fun isAutoDelayReady(): Boolean = autoDelayMeasured || forceAutoDelay?.invoke() == true
+    private fun isForceAutoDelayActive(): Boolean = !isDelayBypassed() && forceAutoDelay?.invoke() == true
 
-    fun effectiveAutoDelayMs(): Long =
-        if (!autoDelayMeasured && autoDelayMs == 0L && forceAutoDelay?.invoke() == true) {
+    private fun effectiveDelayMode(): Int = resolveEffectiveDelayMode(
+        prefMode = delayMode(),
+        forceAuto = forceAutoDelay?.invoke() == true,
+        bypassDelay = isDelayBypassed(),
+    )
+
+    fun isAutoDelayReady(): Boolean = !isDelayBypassed() && (autoDelayMeasured || forceAutoDelay?.invoke() == true)
+
+    fun effectiveAutoDelayMs(): Long = when {
+        isDelayBypassed() -> 0L
+        !autoDelayMeasured && autoDelayMs == 0L && forceAutoDelay?.invoke() == true ->
             com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.TARGET_OFFSET_MS
-        } else {
-            autoDelayMs
-        }
+        else -> autoDelayMs
+    }
 
     /** Slow chat rate ("chat_slow_rate"): 0 off, or max normal messages per second (1, 2, 4, 6). */
     private fun slowChatRate() = applicationContext.prefs().getString(C.CHAT_SLOW_RATE, "0")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
@@ -1671,9 +1681,9 @@ class ChatViewModel(
             return
         }
         // a message of the live chat (with its time of Twitch), not one of ours: shown when the stream gets there
-        val forcedAuto = forceAutoDelay?.invoke() == true
         val modeNow = effectiveDelayMode()
-        if (!fromReplay && (started || forcedAuto) && message.timestamp != null && (message.userId == null || message.userId != ownUserId) && (forcedAuto || modeNow != 0)) {
+        val forcedAuto = modeNow != 0 && isForceAutoDelayActive()
+        if (!fromReplay && (started || forcedAuto) && message.timestamp != null && (message.userId == null || message.userId != ownUserId) && modeNow != 0) {
             val checkId = if (message.type == ChatMessage.REPLY_MESSAGE) message.replyParent?.id else message.id
             if (checkId != null) {
                 val alreadyShown = synchronized(chatMessages) { chatMessages.any { it.id == checkId } }
@@ -1702,14 +1712,33 @@ class ChatViewModel(
             startDelayLoop()
             return
         }
-        if (hybridReplayActive && !fromReplay) {
+        if (hybridReplayActive && !fromReplay && !isDelayBypassed()) {
             appendLiveBackup(message)
             if (message.userId != null && message.userId == ownUserId) {
                 showMessage(message)
             }
             return
         }
+        if (modeNow == 0) {
+            flushPendingDelayedMessages()
+        }
         showMessage(message)
+    }
+
+    private suspend fun flushPendingDelayedMessages() {
+        while (true) {
+            val next = synchronized(delayedMessages) { delayedMessages.removeFirstOrNull()?.first } ?: break
+            showMessage(next)
+        }
+    }
+
+    fun flushDelayedMessagesIfBypassed() {
+        if (!isDelayBypassed()) return
+        autoDelayMs = 0L
+        autoDelayMeasured = false
+        viewModelScope.launch {
+            flushPendingDelayedMessages()
+        }
     }
 
     private fun startDelayLoop() {
@@ -1718,8 +1747,13 @@ class ChatViewModel(
         }
         delayJob = viewModelScope.launch {
             while (true) {
-                val forcedAuto = forceAutoDelay?.invoke() == true
-                val mode = if (forcedAuto) 1 else delayMode()
+                val bypassed = isDelayBypassed()
+                val mode = effectiveDelayMode()
+                val forcedAuto = mode != 0 && isForceAutoDelayActive()
+                if (bypassed) {
+                    autoDelayMs = 0L
+                    autoDelayMeasured = false
+                }
                 val head = synchronized(delayedMessages) { delayedMessages.firstOrNull() }
                 if (head == null) {
                     if (mode == 0) break
@@ -1728,12 +1762,17 @@ class ChatViewModel(
                 }
                 val (message, arrival) = head
                 val waited = System.currentTimeMillis() - arrival
-                if (hybridReplayActive) {
+                if (hybridReplayActive && !bypassed) {
                     if (waited >= com.github.andreyasadchy.xtra.ui.tv.TvExperimentalAdblock.TARGET_OFFSET_MS) {
-                        synchronized(delayedMessages) {
-                            if (delayedMessages.firstOrNull() === head) delayedMessages.removeFirst()
+                        val removed = synchronized(delayedMessages) {
+                            if (delayedMessages.firstOrNull() === head) {
+                                delayedMessages.removeFirst()
+                                true
+                            } else false
                         }
-                        appendLiveBackup(message)
+                        if (removed) {
+                            appendLiveBackup(message)
+                        }
                     } else {
                         delay(100)
                     }
@@ -1771,10 +1810,15 @@ class ChatViewModel(
                     }
                 }
                 if (due) {
-                    synchronized(delayedMessages) {
-                        if (delayedMessages.firstOrNull() === head) delayedMessages.removeFirst()
+                    val removed = synchronized(delayedMessages) {
+                        if (delayedMessages.firstOrNull() === head) {
+                            delayedMessages.removeFirst()
+                            true
+                        } else false
                     }
-                    showMessage(message)
+                    if (removed) {
+                        showMessage(message)
+                    }
                 } else {
                     delay(100)
                 }
@@ -4465,6 +4509,16 @@ class ChatViewModel(
     }
 
     companion object {
+        internal fun resolveEffectiveDelayMode(
+            prefMode: Int,
+            forceAuto: Boolean,
+            bypassDelay: Boolean,
+        ): Int = when {
+            bypassDelay -> 0
+            forceAuto -> 1
+            else -> prefMode
+        }
+
         private var savedEmoteSets: List<String>? = null
         private val savedChannelUserEmotes = LinkedHashMap<String, List<TwitchEmote>>()
         private var savedBaseEmoteSetEmotes: List<TwitchEmote>? = null

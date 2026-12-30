@@ -15,7 +15,6 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import coil3.imageLoader
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.target
@@ -356,7 +355,6 @@ private class MobileResumeCardsAdapter(
                     if (missing && avatarUrl != null) {
                         transformations(TvCards.BlurTransformation)
                     }
-                    diskCachePolicy(CachePolicy.DISABLED)
                     crossfade(true)
                     target(binding.thumbnail)
                 }.build()

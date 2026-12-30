@@ -184,6 +184,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 else -> false
             }
         }
+        viewModel.bypassDelay = {
+            (parentFragment as? com.github.andreyasadchy.xtra.ui.player.PlayerFragment)?.isChatOnlyMode() == true
+        }
         viewModel.streamMetadataProvider = {
             when (val parent = parentFragment) {
                 is com.github.andreyasadchy.xtra.ui.player.PlayerFragment -> parent.getStreamWatchMetadata()
@@ -1467,6 +1470,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     fun getAutoDelayMs(): Long = if (isAdded) viewModel.effectiveAutoDelayMs() else 0L
 
     fun isAutoDelayMeasured(): Boolean = isAdded && viewModel.isAutoDelayReady()
+
+    fun flushDelayedMessagesIfBypassed() {
+        if (isAdded) viewModel.flushDelayedMessagesIfBypassed()
+    }
 
     fun updateSpeed(speed: Float) {
         if (!isAdded) return

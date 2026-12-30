@@ -11,15 +11,25 @@ class PlayerLayout : FrameLayout {
     constructor(context: Context, attrs: AttributeSet, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
 
     var isPortrait = false
+    /** Mobile portrait compact height override in pixels (0 = standard 16:9 video height). */
+    var compactPortraitHeightPx = 0
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         if (isPortrait) {
-            val playerHeight = (measuredWidth / (16f / 9f)).toInt()
+            val playerHeight = resolvePortraitHeightPx(measuredWidth, compactPortraitHeightPx)
             super.onMeasure(
                 widthMeasureSpec,
                 MeasureSpec.makeMeasureSpec(playerHeight, MeasureSpec.EXACTLY)
             )
+        }
+    }
+
+    companion object {
+        fun resolvePortraitHeightPx(measuredWidth: Int, compactPortraitHeightPx: Int): Int {
+            val standardHeight = (measuredWidth / (16f / 9f)).toInt().coerceAtLeast(0)
+            if (compactPortraitHeightPx <= 0) return standardHeight
+            return compactPortraitHeightPx.coerceAtMost(standardHeight)
         }
     }
 }

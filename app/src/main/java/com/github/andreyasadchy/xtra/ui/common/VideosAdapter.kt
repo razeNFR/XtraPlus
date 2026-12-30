@@ -12,7 +12,6 @@ import androidx.paging.PagingDataAdapter
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import coil3.imageLoader
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.target
@@ -56,6 +55,24 @@ class VideosAdapter(
 
     companion object {
         private const val PAYLOAD_SUB_BADGE = "sub_badge"
+        private const val PAYLOAD_PROGRESS = "progress"
+        private val VALID_PAYLOADS = setOf(PAYLOAD_SUB_BADGE, PAYLOAD_PROGRESS)
+
+        internal fun findChangedPositionIndices(
+            itemIds: List<Long?>,
+            oldPositions: Map<Long, Long>,
+            newPositions: Map<Long, Long>,
+        ): List<Int> {
+            if (itemIds.isEmpty() || oldPositions == newPositions) return emptyList()
+            val changed = ArrayList<Int>()
+            for (i in itemIds.indices) {
+                val id = itemIds[i] ?: continue
+                if (oldPositions[id] != newPositions[id]) {
+                    changed.add(i)
+                }
+            }
+            return changed
+        }
     }
 
     private var subOnlyObserverJob: Job? = null
@@ -94,19 +111,34 @@ class VideosAdapter(
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_SUB_BADGE }) {
-            holder.bindSubOnlyBadge(getItem(position))
+        if (payloads.isNotEmpty() && payloads.all { it in VALID_PAYLOADS }) {
+            val item = getItem(position)
+            if (PAYLOAD_SUB_BADGE in payloads) {
+                holder.bindSubOnlyBadge(item)
+            }
+            if (PAYLOAD_PROGRESS in payloads) {
+                holder.bindProgressOnly(item)
+            }
         } else {
             super.onBindViewHolder(holder, position, payloads)
         }
     }
 
-    private var positions: List<VideoPosition>? = null
+    private var positionsById: Map<Long, Long> = emptyMap()
 
     fun setVideoPositions(positions: List<VideoPosition>) {
-        this.positions = positions
-        if (itemCount != 0) {
-            notifyDataSetChanged()
+        val oldMap = positionsById
+        val newMap = HashMap<Long, Long>(positions.size).apply {
+            for (pos in positions) {
+                put(pos.id, pos.position)
+            }
+        }
+        positionsById = newMap
+        val count = itemCount
+        if (count == 0 || oldMap == newMap) return
+        val ids = List(count) { peek(it)?.id?.toLongOrNull() }
+        for (index in findChangedPositionIndices(ids, oldMap, newMap)) {
+            notifyItemChanged(index, PAYLOAD_PROGRESS)
         }
     }
 
@@ -127,15 +159,35 @@ class VideosAdapter(
             binding.subOnlyBadge.visibility = if (isSub) View.VISIBLE else View.GONE
         }
 
+        private fun resolvePositionMs(item: Video): Long? =
+            item.id?.toLongOrNull()?.let { positionsById[it] }
+
+        private fun isStartFromBeginning(item: Video, positionMs: Long?): Boolean =
+            positionMs != null && item.durationSeconds != null && item.durationSeconds > 0 && positionMs >= (item.durationSeconds * 1000) &&
+                item.thumbnail.let { it != null && !it.startsWith("https://vod-secure.twitch.tv/_404/404_processing") }
+
+        fun bindProgressOnly(item: Video?) {
+            if (item == null) {
+                binding.progressBar.visibility = View.GONE
+                return
+            }
+            val positionMs = resolvePositionMs(item)
+            if (positionMs != null && item.durationSeconds != null && item.durationSeconds > 0L) {
+                binding.progressBar.progress = (positionMs / (item.durationSeconds * 10)).toInt()
+                binding.progressBar.visibility = View.VISIBLE
+            } else {
+                binding.progressBar.visibility = View.GONE
+            }
+        }
+
         fun bind(item: Video?) {
             with(binding) {
                 if (item != null) {
                     val context = fragment.requireContext()
-                    val position = item.id?.toLongOrNull()?.let { id -> positions?.find { it.id == id }?.position }
-                    val startFromBeginning = position != null && item.durationSeconds != null && item.durationSeconds > 0 && position >= (item.durationSeconds * 1000)
-                            && item.thumbnail.let { it != null && !it.startsWith("https://vod-secure.twitch.tv/_404/404_processing") }
                     val isTv = com.github.andreyasadchy.xtra.ui.view.TvUi.isTv(context)
                     root.setOnClickListener {
+                        val position = resolvePositionMs(item)
+                        val startFromBeginning = isStartFromBeginning(item, position)
                         (fragment.activity as MainActivity).startVideo(
                             item,
                             if (startFromBeginning) {
@@ -147,6 +199,8 @@ class VideosAdapter(
                         )
                     }
                     root.setOnLongClickListener {
+                        val position = resolvePositionMs(item)
+                        val startFromBeginning = isStartFromBeginning(item, position)
                         if (isTv) {
                             // the same panel as on the home, with the bookmark and the download of the lists
                             val activity = fragment.activity as? MainActivity ?: return@setOnLongClickListener true
@@ -216,7 +270,6 @@ class VideosAdapter(
                                 transformations(com.github.andreyasadchy.xtra.ui.view.TvCards.BlurTransformation)
                             }
                             if (isTv) size(480, 270)
-                            if (!isTv) diskCachePolicy(CachePolicy.DISABLED)
                             crossfade(!isTv)
                             target(thumbnail)
                         }.build()
@@ -266,12 +319,7 @@ class VideosAdapter(
                     if (!item.subOnly && !com.github.andreyasadchy.xtra.ui.tv.TvSubOnlyVodCache.isKnown(item.id)) {
                         com.github.andreyasadchy.xtra.ui.tv.TvSubOnlyVodCache.enqueue(context, item.id)
                     }
-                    if (position != null && item.durationSeconds != null && item.durationSeconds > 0L) {
-                        progressBar.progress = (position / (item.durationSeconds * 10)).toInt()
-                        progressBar.visibility = View.VISIBLE
-                    } else {
-                        progressBar.visibility = View.GONE
-                    }
+                    bindProgressOnly(item)
                     if (showChannel) {
                         val channelListener: (View) -> Unit = {
                             fragment.findNavController().navigate(

@@ -783,8 +783,10 @@ class ExoPlayerService : BasePlaybackService() {
 
     /** Epoch timestamp (ms) of the video frame currently rendered on screen, for both standard live and Experimental VOD. */
     fun getStreamPictureEpochMs(): Long? {
+        if (localVideoOff) return null
         val active = if (videoSwapActive || proxyMediaPlaylist) secondaryPlayer else player
         active ?: return null
+        if (!shouldReportStreamPictureEpoch(localVideoOff = false, playbackState = active.playbackState)) return null
         val timeline = active.currentTimeline
         if (timeline.isEmpty || active.currentMediaItemIndex !in 0 until timeline.windowCount) return null
         val window = Timeline.Window()
@@ -894,6 +896,7 @@ class ExoPlayerService : BasePlaybackService() {
                         }
                         if (qualities?.find { it.name == VideoQuality.AUTO_QUALITY } != null &&
                             quality?.name != VideoQuality.AUDIO_ONLY_QUALITY &&
+                            quality?.name != VideoQuality.CHAT_ONLY_QUALITY &&
                             !playingAds && !isSwapping && !hidden && adDelayJob?.isActive != true
                         ) {
                             changeQuality(quality)
@@ -967,7 +970,8 @@ class ExoPlayerService : BasePlaybackService() {
                             ignorePlaylistUpdate = false
                         } else {
                             if (type == STREAM) {
-                                updateQualities = quality?.name != VideoQuality.AUDIO_ONLY_QUALITY
+                                updateQualities = quality?.name != VideoQuality.AUDIO_ONLY_QUALITY &&
+                                    quality?.name != VideoQuality.CHAT_ONLY_QUALITY
                             }
                         }
                     }
@@ -1000,7 +1004,13 @@ class ExoPlayerService : BasePlaybackService() {
                                 }
                             setDefaultQuality()
                             serviceListener?.changePlayerMode()
-                            if (quality?.name == VideoQuality.AUDIO_ONLY_QUALITY) {
+                            if (quality?.name == VideoQuality.CHAT_ONLY_QUALITY) {
+                                if (!loaded) {
+                                    loaded = true
+                                    serviceListener?.loaded()
+                                }
+                                changeQuality(quality)
+                            } else if (quality?.name == VideoQuality.AUDIO_ONLY_QUALITY) {
                                 changeQuality(quality)
                             }
                         }
@@ -1513,6 +1523,7 @@ class ExoPlayerService : BasePlaybackService() {
                     // and Bluetooth keyboards / remotes / HDMI audio sinks going idle must never pause the stream
                     setAudioAttributes(com.github.andreyasadchy.xtra.ui.tv.TvPlaybackSignals.playerAttributes, false)
                     setHandleAudioBecomingNoisy(false)
+                    setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
                 } else {
                     setAudioAttributes(AudioAttributes.DEFAULT, prefs().getBoolean(C.PLAYER_AUDIO_FOCUS, false))
                     setHandleAudioBecomingNoisy(prefs().getBoolean(C.PLAYER_HANDLE_AUDIO_BECOMING_NOISY, true))
@@ -2875,7 +2886,13 @@ class ExoPlayerService : BasePlaybackService() {
         quality?.let { quality ->
             if (wasChatOnly && quality.name != VideoQuality.CHAT_ONLY_QUALITY) {
                 intentionalStopOrPause = false
-                if (player?.currentMediaItem == null && type == STREAM) {
+                if (type == STREAM && (
+                        player?.currentMediaItem == null ||
+                        TvExperimentalAdblock.isExperimentalEnabled(this) ||
+                        playlistUrl?.contains("/tv_exp_vod/") == true
+                    )
+                ) {
+                    persistSelectedQuality(quality.name)
                     restartPlayer()
                     return
                 }
@@ -2921,6 +2938,22 @@ class ExoPlayerService : BasePlaybackService() {
                             liveRecoveryJob = null
                             experimentalVodUpgradeJob?.cancel()
                             experimentalVodUpgradeJob = null
+                            experimentalVodActive = false
+                            experimentalVodUserRewound = false
+                            clearExperimentalBadgeNotice()
+                            adMainWatchJob?.cancel()
+                            adMainWatchJob = null
+                            secondaryLoadJob?.cancel()
+                            secondaryLoadJob = null
+                            videoSwapRetryJob?.cancel()
+                            videoSwapRetryJob = null
+                            adDelayJob?.cancel()
+                            adDelayJob = null
+                            playingAds = false
+                            hidden = false
+                            if (secondaryPlayer != null || videoSwapActive || proxyMediaPlaylist) {
+                                stopSecondaryPlayer(restoreMainPlayer = false)
+                            }
                             player.stop()
                         }
                         else -> {
@@ -2975,6 +3008,8 @@ class ExoPlayerService : BasePlaybackService() {
                                     if (targetUrl != null && it.localConfiguration?.uri?.toString() != targetUrl) {
                                         val position = player.currentPosition
                                         setStreamMediaUri(player, it, targetUrl, position)
+                                    } else if (player.playbackState == Player.STATE_IDLE) {
+                                        player.prepare()
                                     }
                                 }
                                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
@@ -3594,6 +3629,7 @@ class ExoPlayerService : BasePlaybackService() {
                     // TV: the sound of a film, the audio focus is held by the app for every player (TvPlaybackSignals)
                     setAudioAttributes(com.github.andreyasadchy.xtra.ui.tv.TvPlaybackSignals.playerAttributes, false)
                     setHandleAudioBecomingNoisy(false)
+                    setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
                 } else {
                     setAudioAttributes(AudioAttributes.DEFAULT, prefs().getBoolean(C.PLAYER_AUDIO_FOCUS, false))
                     setHandleAudioBecomingNoisy(prefs().getBoolean(C.PLAYER_HANDLE_AUDIO_BECOMING_NOISY, true))
@@ -5834,11 +5870,12 @@ class ExoPlayerService : BasePlaybackService() {
                             } else {
                                 -1
                             },
-                            if (player.isPlaying && showSeekbar) {
-                                player.playbackParameters.speed
-                            } else {
-                                0f
-                            }
+                            resolveMediaSessionPlaybackSpeed(
+                                isPlaying = player.isPlaying,
+                                showSeekbar = showSeekbar,
+                                playerSpeed = player.playbackParameters.speed,
+                                isTv = isTvDevice,
+                            )
                         )
                         setBufferedPosition(
                             if (showSeekbar) {
@@ -6560,6 +6597,11 @@ class ExoPlayerService : BasePlaybackService() {
 
         @Volatile
         internal var stoppedByIdleTimeout: Boolean = false
+
+        internal fun shouldReportStreamPictureEpoch(
+            localVideoOff: Boolean,
+            playbackState: Int,
+        ): Boolean = !localVideoOff && playbackState != Player.STATE_IDLE
 
         fun hasLiveInstance(): Boolean {
             val instance = activeInstance ?: return false
@@ -7621,6 +7663,25 @@ class ExoPlayerService : BasePlaybackService() {
             if (responseCode != 404 || !isManifest || streamPictureShown || isCustomProxy) return false
             val lower = requestUrl?.lowercase() ?: return false
             return lower.contains("usher.ttvnw.net/") && lower.contains("/channel/hls/")
+        }
+
+        /**
+         * Speed reported to Android's MediaSession PlaybackState. On Android TV / Fire OS, live streams do not show
+         * a seekbar (position = -1) yet must still report active playback speed (1f, matching MultiStreamFragment)
+         * rather than 0f so the platform does not consider playback stalled/idle.
+         */
+        internal fun resolveMediaSessionPlaybackSpeed(
+            isPlaying: Boolean,
+            showSeekbar: Boolean,
+            playerSpeed: Float,
+            isTv: Boolean,
+        ): Float {
+            if (!isPlaying) return 0f
+            return when {
+                showSeekbar -> playerSpeed
+                isTv -> 1f
+                else -> 0f
+            }
         }
     }
 }

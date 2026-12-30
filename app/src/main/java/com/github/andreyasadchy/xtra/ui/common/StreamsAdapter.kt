@@ -1,6 +1,5 @@
 package com.github.andreyasadchy.xtra.ui.common
 
-import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
@@ -32,8 +31,6 @@ import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
-import kotlin.time.Clock
-import kotlin.time.Instant
 
 class StreamsAdapter(
     private val fragment: Fragment,
@@ -78,12 +75,19 @@ class StreamsAdapter(
         holder.bind(getItem(position))
     }
 
+    private var cachedTvTagTextAppearanceResId: Int = -1
+
+    private fun resolveTvTagTextAppearance(context: android.content.Context): Int {
+        if (cachedTvTagTextAppearanceResId == -1) {
+            cachedTvTagTextAppearanceResId = context.obtainStyledAttributes(
+                intArrayOf(com.google.android.material.R.attr.textAppearanceBodyMedium)
+            ).use { it.getResourceId(0, 0) }
+        }
+        return cachedTvTagTextAppearanceResId
+    }
+
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
-        val validPayloads = setOf(
-            com.github.andreyasadchy.xtra.ui.tv.TvCoStreamCache.PAYLOAD_COSTREAM,
-            com.github.andreyasadchy.xtra.ui.tv.TvPlaybackState.PAYLOAD_PLAYBACK,
-        )
-        if (payloads.isNotEmpty() && payloads.all { it in validPayloads }) {
+        if (payloads.isNotEmpty() && payloads.all { it in VALID_PAYLOADS }) {
             val item = getItem(position)
             if (com.github.andreyasadchy.xtra.ui.tv.TvCoStreamCache.PAYLOAD_COSTREAM in payloads) {
                 holder.bindUsernameOnly(item)
@@ -143,10 +147,105 @@ class StreamsAdapter(
             }
         }
 
+        private var tagsFlow: Flow? = null
+        private val tagViews = ArrayList<TextView>(4)
+        private var lastReferencedTagIds = IntArray(0)
+        private var tagLayoutIsTv: Boolean? = null
+
+        private fun bindTags(
+            context: android.content.Context,
+            isTv: Boolean,
+            tags: List<String>?,
+            maxTags: Int,
+            showTags: Boolean,
+        ) {
+            val tagsLayout = binding.tagsLayout
+            if (!showTags || maxTags <= 0 || tags.isNullOrEmpty()) {
+                tagsLayout.visibility = View.GONE
+                return
+            }
+            val visibleCount = minOf(tags.size, maxTags)
+            tagsLayout.visibility = View.VISIBLE
+            val density = context.resources.displayMetrics.density
+            if (tagLayoutIsTv != isTv || tagsFlow == null) {
+                tagsLayout.removeAllViews()
+                tagViews.clear()
+                lastReferencedTagIds = IntArray(0)
+                tagLayoutIsTv = isTv
+                val gap = (4 * density).toInt()
+                tagsFlow = Flow(context).apply {
+                    layoutParams = ConstraintLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topToTop = tagsLayout.id
+                        bottomToBottom = tagsLayout.id
+                        startToStart = tagsLayout.id
+                        endToEnd = tagsLayout.id
+                    }
+                    setWrapMode(Flow.WRAP_CHAIN)
+                    if (!isTv) {
+                        setHorizontalStyle(Flow.CHAIN_PACKED)
+                        setHorizontalBias(0f)
+                        setHorizontalGap(gap)
+                        setVerticalGap(gap)
+                    }
+                }.also { tagsLayout.addView(it) }
+            }
+            val hPad = (7 * density).toInt()
+            val vPad = (2 * density).toInt()
+            val tvPad = if (isTv) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 5f, context.resources.displayMetrics).toInt() else 0
+            val tvAppearanceResId = if (isTv) resolveTvTagTextAppearance(context) else 0
+            while (tagViews.size < visibleCount) {
+                val tv = TextView(context).apply {
+                    id = View.generateViewId()
+                    if (!isTv) {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setBackgroundResource(R.drawable.mobile_subtle_chip_bg)
+                        setPadding(hPad, vPad, hPad, vPad)
+                    } else {
+                        TextViewCompat.setTextAppearance(this, tvAppearanceResId)
+                        setPadding(tvPad, 0, tvPad, 0)
+                    }
+                }
+                tagViews.add(tv)
+                tagsLayout.addView(tv)
+            }
+            val activeIds = IntArray(visibleCount)
+            for (i in 0 until visibleCount) {
+                val tag = tags[i]
+                val tv = tagViews[i]
+                activeIds[i] = tv.id
+                if (tv.visibility != View.VISIBLE) {
+                    tv.visibility = View.VISIBLE
+                }
+                if (tv.text?.toString() != tag) {
+                    tv.text = tag
+                }
+                tv.setOnClickListener {
+                    selectTag(tag)
+                }
+            }
+            for (i in visibleCount until tagViews.size) {
+                val tv = tagViews[i]
+                if (tv.visibility != View.GONE) {
+                    tv.visibility = View.GONE
+                }
+                tv.setOnClickListener(null)
+            }
+            if (!lastReferencedTagIds.contentEquals(activeIds)) {
+                lastReferencedTagIds = activeIds
+                tagsFlow?.referencedIds = activeIds
+            }
+        }
+
         fun bind(item: Stream?) {
             with(binding) {
                 if (item != null) {
                     val context = fragment.requireContext()
+                    val prefs = context.prefs()
                     val channelListener: (View) -> Unit = {
                         fragment.findNavController().navigate(
                             ChannelPagerFragmentDirections.actionGlobalChannelPagerFragment(
@@ -172,11 +271,11 @@ class StreamsAdapter(
                     }
                     if (item.channelImage != null) {
                         userImage.visibility = View.VISIBLE
-                        fragment.requireContext().imageLoader.enqueue(
-                            ImageRequest.Builder(fragment.requireContext()).apply {
+                        context.imageLoader.enqueue(
+                            ImageRequest.Builder(context).apply {
                                 data(item.channelImage)
                                 if (isTv) size(72, 72)
-                                if (context.prefs().getBoolean(C.UI_ROUND_USER_IMAGE, true)) {
+                                if (prefs.getBoolean(C.UI_ROUND_USER_IMAGE, true)) {
                                     transformations(CircleCropTransformation())
                                 }
                                 crossfade(!isTv)
@@ -209,7 +308,7 @@ class StreamsAdapter(
                     if (showGame && item.gameName != null) {
                         val gameListener: (View) -> Unit = {
                             fragment.findNavController().navigate(
-                                if (context.prefs().getBoolean(C.UI_GAME_PAGER, true)) {
+                                if (prefs.getBoolean(C.UI_GAME_PAGER, true)) {
                                     GamePagerFragmentDirections.actionGlobalGamePagerFragment(
                                         gameId = item.gameId,
                                         gameSlug = item.gameSlug,
@@ -236,8 +335,8 @@ class StreamsAdapter(
                         val minutes = System.currentTimeMillis() / 60000L
                         val lastMinute = minutes % 10
                         val key = if (lastMinute < 5) minutes - lastMinute else minutes - (lastMinute - 5)
-                        fragment.requireContext().imageLoader.enqueue(
-                            ImageRequest.Builder(fragment.requireContext()).apply {
+                        context.imageLoader.enqueue(
+                            ImageRequest.Builder(context).apply {
                                 // a stream that just started has no thumbnail yet on Twitch: the picture of the channel
                                 data(com.github.andreyasadchy.xtra.ui.tv.TvThumbnails.picture(item, item.thumbnail))
                                 if (isTv) size(480, 270)
@@ -254,9 +353,9 @@ class StreamsAdapter(
                     thumbnailBottomScrim?.visibility = if (item.thumbnailURL != null) View.VISIBLE else View.GONE
                     val mobileCols = if (!isTv) {
                         if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
-                            context.prefs().getString(C.PORTRAIT_COLUMN_COUNT, "1")?.toIntOrNull() ?: 1
+                            prefs.getString(C.PORTRAIT_COLUMN_COUNT, "1")?.toIntOrNull() ?: 1
                         } else {
-                            context.prefs().getString(C.LANDSCAPE_COLUMN_COUNT, "2")?.toIntOrNull() ?: 2
+                            prefs.getString(C.LANDSCAPE_COLUMN_COUNT, "2")?.toIntOrNull() ?: 2
                         }
                     } else 1
                     val screenWidthDp = context.resources.configuration.screenWidthDp.takeIf { it > 0 }
@@ -267,7 +366,7 @@ class StreamsAdapter(
                     if (item.viewerCount != null) {
                         viewers.visibility = View.VISIBLE
                         val count = item.viewerCount ?: 0
-                        val formatted = TwitchApiHelper.formatCount(count, context.prefs().getBoolean(C.UI_TRUNCATE_VIEW_COUNT, true))
+                        val formatted = TwitchApiHelper.formatCount(count, prefs.getBoolean(C.UI_TRUNCATE_VIEW_COUNT, true))
                         viewers.text = if (!isTv) {
                             formatted
                         } else {
@@ -276,26 +375,17 @@ class StreamsAdapter(
                     } else {
                         viewers.visibility = View.GONE
                     }
-                    if (context.prefs().getBoolean(C.UI_UPTIME, true) && item.createdAt != null) {
-                        val text = item.createdAt?.let {
-                            Instant.parseOrNull(it)?.takeIf { time -> time.toEpochMilliseconds() > 0 }?.let { createdAt ->
-                                val uptime = Clock.System.now() - createdAt
-                                if (uptime.isPositive()) {
-                                    DateUtils.formatElapsedTime(uptime.inWholeSeconds)
-                                } else null
-                            }
-                        }
-                        if (text != null) {
-                            uptime.visibility = View.VISIBLE
-                            // Short badge ("1 h 21" / "39 min") across TV and Mobile so thumbnails stay clean
-                            uptime.text = com.github.andreyasadchy.xtra.ui.tv.TvUptime.format(context, item.createdAt) ?: text
-                        } else {
-                            uptime.visibility = View.GONE
-                        }
+                    val uptimeText = if (prefs.getBoolean(C.UI_UPTIME, true) && item.createdAt != null) {
+                        // Short badge ("1 h 21" / "39 min") across TV and Mobile so thumbnails stay clean
+                        com.github.andreyasadchy.xtra.ui.tv.TvUptime.format(context, item.createdAt)
+                    } else null
+                    if (uptimeText != null) {
+                        uptime.visibility = View.VISIBLE
+                        uptime.text = uptimeText
                     } else {
                         uptime.visibility = View.GONE
                     }
-                    val showLanguageBadge = context.prefs().getBoolean(
+                    val showLanguageBadge = prefs.getBoolean(
                         if (isTv) C.TV_SHOW_STREAM_LANGUAGE else C.UI_STREAM_LANGUAGE,
                         false,
                     )
@@ -329,61 +419,13 @@ class StreamsAdapter(
                     }
                     val cardWidthDp = screenWidthDp / mobileCols.coerceAtLeast(1)
                     val maxMobileTags = if (isTv) Int.MAX_VALUE else maxMobileTagsForCardWidthDp(cardWidthDp)
-                    if (maxMobileTags > 0 && !item.tags.isNullOrEmpty() && context.prefs().getBoolean(C.UI_TAGS, true)) {
-                        tagsLayout.removeAllViews()
-                        tagsLayout.visibility = View.VISIBLE
-                        val density = context.resources.displayMetrics.density
-                        val gap = (4 * density).toInt()
-                        val tagsFlowLayout = Flow(context).apply {
-                            layoutParams = ConstraintLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                topToTop = tagsLayout.id
-                                bottomToBottom = tagsLayout.id
-                                startToStart = tagsLayout.id
-                                endToEnd = tagsLayout.id
-                            }
-                            setWrapMode(Flow.WRAP_CHAIN)
-                            if (!isTv) {
-                                setHorizontalStyle(Flow.CHAIN_PACKED)
-                                setHorizontalBias(0f)
-                                setHorizontalGap(gap)
-                                setVerticalGap(gap)
-                            }
-                        }
-                        tagsLayout.addView(tagsFlowLayout)
-                        val ids = mutableListOf<Int>()
-                        val hPad = (7 * density).toInt()
-                        val vPad = (2 * density).toInt()
-                        for (tag in item.tags.take(maxMobileTags)) {
-                            val text = TextView(context)
-                            val id = View.generateViewId()
-                            text.id = id
-                            ids.add(id)
-                            text.text = tag
-                            if (!isTv) {
-                                text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                                text.maxLines = 1
-                                text.ellipsize = android.text.TextUtils.TruncateAt.END
-                                text.setBackgroundResource(R.drawable.mobile_subtle_chip_bg)
-                                text.setPadding(hPad, vPad, hPad, vPad)
-                            } else {
-                                context.obtainStyledAttributes(intArrayOf(com.google.android.material.R.attr.textAppearanceBodyMedium)).use {
-                                    TextViewCompat.setTextAppearance(text, it.getResourceId(0, 0))
-                                }
-                                val padding = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 5f, context.resources.displayMetrics).toInt()
-                                text.setPadding(padding, 0, padding, 0)
-                            }
-                            text.setOnClickListener {
-                                selectTag(tag)
-                            }
-                            tagsLayout.addView(text)
-                        }
-                        tagsFlowLayout.referencedIds = ids.toIntArray()
-                    } else {
-                        tagsLayout.visibility = View.GONE
-                    }
+                    bindTags(
+                        context = context,
+                        isTv = isTv,
+                        tags = item.tags,
+                        maxTags = maxMobileTags,
+                        showTags = prefs.getBoolean(C.UI_TAGS, true),
+                    )
                     bindPlaybackBadgeOnly(item)
                     if (!isTv) {
                         com.github.andreyasadchy.xtra.ui.mobile.MobileUi.applyResponsiveMediaCardDensity(
@@ -404,6 +446,11 @@ class StreamsAdapter(
     }
 
     companion object {
+        private val VALID_PAYLOADS = setOf(
+            com.github.andreyasadchy.xtra.ui.tv.TvCoStreamCache.PAYLOAD_COSTREAM,
+            com.github.andreyasadchy.xtra.ui.tv.TvPlaybackState.PAYLOAD_PLAYBACK,
+        )
+
         internal fun maxMobileTagsForCardWidthDp(cardWidthDp: Int): Int = when {
             cardWidthDp >= 260 -> 4
             cardWidthDp >= 150 -> 2

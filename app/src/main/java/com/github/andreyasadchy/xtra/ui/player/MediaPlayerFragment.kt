@@ -256,6 +256,10 @@ class MediaPlayerFragment : PlayerFragment() {
 
     override fun syncPlayPauseButtonVisibility() {
         if (view == null) return
+        if (isMobileCompactChatOnly) {
+            hideMobileCompactChatOnlyControls()
+            return
+        }
         val player = playbackService?.player ?: return
         if (!player.isPlaying) {
             binding.playerControls.playPause.setImageResource(R.drawable.baseline_play_arrow_black_48)
@@ -359,7 +363,21 @@ class MediaPlayerFragment : PlayerFragment() {
         playbackService?.player?.setVolume(volume, volume)
     }
 
+    override fun isPlayingNow(): Boolean =
+        runCatching { playbackService?.player?.isPlaying == true }.getOrDefault(false)
+
+    override fun isPlayingOrLoading(): Boolean {
+        val service = playbackService ?: return false
+        if (service.quality?.name == VideoQuality.CHAT_ONLY_QUALITY) return false
+        return isPlayingNow() || (view != null && binding.bufferingIndicator.isVisible)
+    }
+
     override fun updateProgress() {
+        if (isMobileCompactChatOnly) {
+            binding.playerControls.root.removeCallbacks(updateProgressAction)
+            hideMobileCompactChatOnlyControls()
+            return
+        }
         if (isTvLiveTimeline()) {
             updateTvLiveTimeline()
             return
